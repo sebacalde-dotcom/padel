@@ -6,6 +6,9 @@ const SOUNDS = {
   glass: { type: 'triangle', f: 1500, to: 900, dur: 0.09, vol: 0.22 },
   mesh:  { type: 'sawtooth', f: 260, to: 140, dur: 0.14, vol: 0.18, noise: 0.3 },
   net:   { type: 'sine', f: 140, to: 70, dur: 0.12, vol: 0.35 },
+  tick:  { type: 'square', f: 900, to: 500, dur: 0.025, vol: 0.06 },
+  stop:  { type: 'triangle', f: 520, to: 1040, dur: 0.16, vol: 0.3, noise: 0.2 },
+  boom:  { type: 'sine', f: 130, to: 42, dur: 0.32, vol: 0.8, noise: 0.35 },
   win:   { type: 'triangle', f: 660, to: 990, dur: 0.22, vol: 0.2 },
   lose:  { type: 'triangle', f: 440, to: 280, dur: 0.25, vol: 0.18 },
 };

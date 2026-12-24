@@ -6,6 +6,7 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 ## Cómo correrlo
 - `node server.mjs` → http://localhost:5173. Con `--red` también se abre desde el celular en la misma Wi-Fi.
 - `node test/sim.mjs` juega partidos enteros sin pantalla y muestra estadísticas: puntos, golpes por punto y cómo termina cada punto. Correrlo siempre después de tocar la física, las reglas o la IA.
+- `node test/csp.mjs` revisa la política de seguridad de `index.html` (qué código puede correr en la página). Correrlo si se toca el import map o se suma un sitio externo.
 - No hay build ni dependencias: son módulos ES, y Three.js 0.170 se carga desde jsDelivr con un import map (en `index.html`).
 - Con `?demo` juegan los cuatro solos; `?demo&warp=8` además adelanta 8 s de partido (sirve para capturas).
 - `?equipo=fer,tincho,jochi,gato` fija las parejas (vos, compañero, rivales) y `?elegir=fer` abre directo la pantalla de parejas.
@@ -22,11 +23,20 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - Los jugadores son amigos del usuario:
   - `src/roster.js` tiene el apodo y los rasgos de cada uno, y sortea las parejas.
   - `src/view/character.js` modela los personajes: el cuerpo es común a todos (se calcula una vez) y la cabeza sale de los rasgos de cada uno. `maqueta/personaje.html` los muestra (`?vista=cara`, de cerca).
+  - Los personajes se hacen en Blender 4.5 con MPFB y los tienen los seis (los jugadores nuevos se suman de a uno). Cada uno tiene `look.model` en el roster y dos archivos en `modelos/`: `<id>.bin`, detallado, para la compu, y `<id>-liviano.bin` para el celular (o con `?liviano`). Los lee `src/view/model.js`, y se bajan sólo los cuatro del partido, al elegir jugador. Si uno no carga, se usa el muñeco de `character.js`.
+  - Para rehacer un personaje, en este orden:
+    1. `blender -b --python tools/blender/personaje.py -- jochi <carpeta>` (su ficha de rasgos está en `FICHAS`);
+    2. `blender -b <carpeta>/jochi.blend --python tools/blender/exportar.py -- <carpeta>/jochi.bin`, y otra vez con `<carpeta>/jochi-liviano.bin liviano`;
+    3. `node tools/blender/empaquetar.mjs <carpeta>/jochi.bin modelos/jochi.bin`, y lo mismo con el liviano;
+    4. bajar su retrato nuevo de `maqueta/retratos.html` y guardarlo en `retratos/`.
+  - Los golpes se revisan en `maqueta/personaje.html?vista=golpes&jugador=jochi` (con `&liviano`, la versión del celular).
   - `src/view/moves.js` tiene las poses (golpes, festejos y lamentos) y `src/view/players.js` las anima: los pies se apoyan en el piso y la pala va a buscar la pelota. `game.js` avisa con `p.prep` cuándo y dónde le va a pegar cada uno. Los festejos se ven en `maqueta/personaje.html?vista=festejos`.
   - `src/view/camera.js`, la cámara.
   - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y luces.
-  - `src/view/portraits.js` saca los retratos de las tarjetas con el mismo modelo 3D.
-  - `src/menu.js` maneja las pantallas de elegir jugador y de parejas.
+  - `retratos/` tiene las imágenes de las tarjetas. Se hacen con `src/view/portraits.js`, que sólo corre en `maqueta/retratos.html`.
+  - `src/menu.js` maneja las pantallas de elegir jugador y del sorteo del compañero y los rivales, que giran como un tragamonedas.
+  - `src/view/intro.js` es la cinemática de entrada: la pelota que pica al lado de la línea. `?intro=1.1` la congela en ese segundo, para capturas. No aparece con `?demo`, con `?elegir` ni si el dispositivo pide menos movimiento.
+  - `src/errors.js` muestra un aviso simple si algo falla; el detalle técnico queda escondido en `<pre id="errors">`.
 - Las fotos de referencia de los amigos van en `fotos/`, que Git ignora, y nunca se suben porque el sitio es público. En el código sólo quedan rasgos.
 - `maqueta/` guarda la maqueta original con los 4 estilos gráficos (`index.html?estilo=...`). Se eligió el realista.
 - PWA: `sw.js` y `manifest.webmanifest`. Si se agregan archivos, sumarlos a `APP` en `sw.js` y subir la versión de `CACHE`.

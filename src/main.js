@@ -5,13 +5,13 @@ import { Game } from './game.js';
 import { GameCamera } from './view/camera.js';
 import { predict, sideOf } from './physics.js';
 import { buildCourt } from './view/court.js';
-import { MODEL_HEIGHT } from './view/character.js';
+import { loadModels } from './view/model.js';
 import { buildStadium } from './view/stadium.js';
 import { makePlayer, animatePlayer, disposePlayer } from './view/players.js';
-import { renderPortraits } from './view/portraits.js';
 import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js';
 import { Menu } from './menu.js';
 import { BallView } from './view/ball.js';
+import { Intro } from './view/intro.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
@@ -19,6 +19,9 @@ import { Sound } from './sound.js';
 // ?demo: juegan los cuatro solos · ?warp=8: adelanta 8 s de partido (para capturas)
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo');
+
+// Los personajes tienen una versión detallada para la compu y una liviana para el celular (?liviano la fuerza)
+const light = params.has('liviano') || matchMedia('(pointer: coarse)').matches;
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true });
 let quality = Math.min(window.devicePixelRatio, 2);
@@ -54,8 +57,7 @@ function setLineup(players) {
   game.setLineup(players);
   views.forEach(disposePlayer);
   views = players.map((p, i) => {
-    const v = makePlayer(p.look, { ...TEAM_KITS[i < 2 ? 0 : 1], ring: i === 0 && !demo });
-    v.root.scale.setScalar((p.height ?? DEFAULT_HEIGHT) / MODEL_HEIGHT);   // altura real de cada uno
+    const v = makePlayer(p.look, { ...TEAM_KITS[i < 2 ? 0 : 1], ring: i === 0 && !demo }, p.height ?? DEFAULT_HEIGHT);
     v.festejo = p.festejo;
     scene.add(v.root);
     return v;
@@ -63,6 +65,7 @@ function setLineup(players) {
   hud.names(players);
 }
 const ballView = new BallView(scene);
+let intro = null;   // la cinemática de entrada, mientras dura
 
 const view = new GameCamera();
 const camera = view.three;
@@ -74,6 +77,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   view.resize(w / h);
+  intro?.resize(w / h);
   hud.orientation(h > w);
 }
 addEventListener('resize', resize);
@@ -127,19 +131,36 @@ function handleEvents() {
 
 const tmp = new THREE.Vector3();
 function draw(dt) {
-  game.players.forEach((p, i) => animatePlayer(views[i], p, dt, game));
-  ballView.update(game.ball, game.ball.active || game.state === 'serve', dt);
+  views.forEach((v, i) => animatePlayer(v, game.players[i], dt, game));
+  ballView.update(game.ball, views.length > 0 && (game.ball.active || game.state === 'serve'), dt);
   const me = game.human;
   if (!paused) view.update(game, dt);
   court.nearWall(view.amount.value);
   stadium.update(dt);
-  renderer.render(scene, camera);
-  if (me) {
+  if (intro) playIntro(dt);
+  renderer.render(scene, intro?.camera ?? camera);
+  if (me && views.length) {
     views[0].head.getWorldPosition(tmp);
     tmp.y += 0.35;
     tmp.project(camera);
     hud.tag((tmp.x + 1) / 2 * innerWidth, (1 - tmp.y) / 2 * innerHeight, running && !paused);
   }
+}
+
+// Cinemática de entrada. ?intro=1.1 la deja congelada en ese segundo (para capturas)
+const frozen = Number(params.get('intro')) || 0;
+function playIntro(dt) {
+  if (frozen) while (intro.time < frozen) intro.update(1 / 240, camera);
+  else intro.update(intro.time ? dt : 1e-6, camera);   // el primer cuadro tarda en armarse: no cuenta
+  if (intro.landed) sound.play('boom');
+  hud.title(intro.title);
+  if (intro.done) endIntro();
+}
+function endIntro() {
+  if (!intro) return;
+  intro.dispose();
+  intro = null;
+  hud.show('select');
 }
 
 // Si el dispositivo no llega a unos 40 cuadros por segundo, baja de a poco la nitidez para que siga fluido
@@ -185,14 +206,24 @@ function start() {
       .catch(() => { /* no todos los navegadores lo permiten */ });
   }
 }
-// Elegiste jugador: se sortean compañero y rivales y se muestran las parejas
-function choose(id) {
-  setLineup(drawLineup(id));
-  menu.vs(lineup, portraits);
+// Elegiste jugador: se sortean compañero y rivales con el tragamonedas y, mientras, se bajan sólo esos cuatro
+let choice = 0;
+async function choose(id) {
+  const mine = ++choice, players = drawLineup(id), stopped = () => mine !== choice;   // eligió a otro mientras giraba
+  sound.unlock();
+  hud.play('hidden');
   hud.show('vs');
+  const ready = loadModels(players, { light });
+  await menu.draw(players, ROSTER, portraits, name => sound.play(name), stopped);
+  if (stopped()) return;
+  hud.play('loading');
+  await ready;
+  if (stopped()) return;
+  setLineup(players);
+  hud.play('ready');
 }
 hud.on('playBtn', start);
-hud.on('changeBtn', () => hud.show('select'));
+hud.on('changeBtn', () => { choice++; hud.show('select'); });
 hud.on('resumeBtn', resume);
 hud.on('restartBtn', start);
 hud.on('againBtn', start);
@@ -203,16 +234,28 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 // ?equipo=fer,tincho,jochi,gato fija las parejas (vos, compañero, rivales); si no, se sortean
 const fixed = (params.get('equipo') ?? '').split(',').map(byId).filter(Boolean);
-setLineup(fixed.length === 4 ? fixed : drawLineup(ROSTER[Math.floor(Math.random() * ROSTER.length)].id));
-const portraits = renderPortraits(ROSTER);
+const first = fixed.length === 4 ? fixed : demo ? drawLineup(ROSTER[Math.floor(Math.random() * ROSTER.length)].id) : null;
+if (first) {
+  await loadModels(first, { light });
+  setLineup(first);
+}
+const portraits = Object.fromEntries(ROSTER.map(p => [p.id, `retratos/${p.id}.webp`]));   // se hacen con maqueta/retratos.html
 const menu = new Menu(ROSTER, portraits, choose);
 hud.score(game.score, game.serveTeam);
 if (demo) {
   hud.show(null);
   const warp = Number(params.get('warp')) || 0;
   for (let i = 0; i < warp * 60; i++) game.update(1 / 60, {});
-} else if (params.get('elegir')) {
-  choose(params.get('elegir'));   // ?elegir=fer abre directo la pantalla de parejas (para capturas)
+} else if (byId(params.get('elegir'))) {
+  choose(params.get('elegir'));   // ?elegir=fer va directo al sorteo
+} else if (!first && (frozen || !matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+  intro = new Intro(scene, light);
+  resize();
+  hud.show('intro');
+  addEventListener('keydown', e => { if (['Enter', 'Escape', ' '].includes(e.key)) endIntro(); });
+  sound.unlock();   // sólo suena si el navegador lo permite sin haber tocado nada
+} else {
+  hud.show('select');
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

@@ -1,5 +1,6 @@
 // Retratos de las tarjetas: cada jugador renderizado con el mismo modelo 3D del juego,
-// con su remera propia, en tres cuartos de perfil y fondo transparente.
+// con su ropa, en tres cuartos de perfil y fondo transparente.
+// El juego usa las imágenes ya hechas de retratos/; esto sólo corre en maqueta/retratos.html.
 import * as THREE from 'three';
 import { makePlayer, posePortrait, disposePlayer } from './players.js';
 

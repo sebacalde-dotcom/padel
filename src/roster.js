@@ -18,17 +18,19 @@ export const ROSTER = [
     id: 'pajaro', name: 'Pájaro', height: 1.78, festejo: 'cielo', accent: 0x2f7d57,
     stats: { velocidad: 3, potencia: 3, precision: 4 },
     look: {
-      skin: 0xd6a082, shirt: 0x2e4a3a, racket: 0xd4ff3f,
-      hair: { style: 'entradas', color: 0x3a302b },
+      model: 'pajaro',
+      skin: 0xcd9776, shirt: 0x541a2c, trim: 0x3a101d, shorts: 0x15161a, racket: 0xd4ff3f,
+      hair: { style: 'entradas', color: 0x2a211c },
       beard: { style: 'corta', color: 0x77706a },
       glasses: 'marco',
     },
   },
   {
-    id: 'jochi', name: 'Jochi', height: 1.66, festejo: 'baile', accent: 0x2aa7d8,
+    id: 'jochi', name: 'Jochi', height: 1.65, festejo: 'baile', accent: 0x2aa7d8,
     stats: { velocidad: 4, potencia: 4, precision: 2 },
     look: {
-      skin: 0xb57d5c, shirt: 0x1d1e22, racket: 0x39d0ff,
+      model: 'jochi',   // hecho en Blender; lo que sigue es para la versión liviana, salvo remera, vivos y pala
+      skin: 0xb57d5c, shirt: 0xff5b35, racket: 0x39d0ff,
       hair: { style: 'pelado' },
       cap: { crown: 0x17181c, brim: 0x17181c, under: 0x6fd0f0, patch: 0xc9ccd0, logo: 0x5f646b },
     },
@@ -37,26 +39,28 @@ export const ROSTER = [
     id: 'paloma', name: 'Paloma', height: 1.66, festejo: 'musculo', accent: 0x7a8b45,
     stats: { velocidad: 2, potencia: 4, precision: 4 },
     look: {
-      skin: 0xe2b294, shirt: 0x5c6b3f, pattern: 'camuflado', racket: 0xff8a2a,
-      hair: { style: 'corto', color: 0x8b8178 },
+      model: 'paloma',
+      skin: 0xcf9674, shirt: 0x3f7ccb, trim: 0x2f62a8, heather: 1, racket: 0xff8a2a,
+      hair: { style: 'corto', color: 0x654a30 },
     },
   },
   {
     id: 'fer', name: 'Fer', height: 1.72, festejo: 'punio', accent: 0x3f63c9,
     stats: { velocidad: 4, potencia: 3, precision: 3 },
     look: {
-      skin: 0xbf8866, shirt: 0x151518, racket: 0xf5c542,
-      hair: { style: 'rapado', color: 0x1f1a17 },
-      beard: { style: 'tupida', color: 0x221b18 },
-      glasses: 'sol',
-      cap: { crown: 0x221d1b, brim: 0x221d1b, under: 0x221d1b, patch: 0x3f83c9 },
+      model: 'fer',
+      skin: 0xc08863, shirt: 0xa3a6ab, trim: 0x6d7076, racket: 0xf5c542,
+      hair: { style: 'rapado', color: 0x4d4642 },
+      beard: { style: 'corta', color: 0x4d4642 },
+      cap: { crown: 0x1b1c20, brim: 0x1b1c20, under: 0x1b1c20 },
     },
   },
   {
     id: 'tincho', name: 'Tincho', height: 1.70, festejo: 'brazos', accent: 0x8a5cc9,
     stats: { velocidad: 3, potencia: 4, precision: 3 },
     look: {
-      skin: 0xd09d7e, shirt: 0x3c3d42, racket: 0xff3d7f, eyes: 0x6cc5e8,
+      model: 'tincho',
+      skin: 0xd49e7e, shirt: 0x3b3d44, trim: 0x2b2d32, shorts: 0x15161a, racket: 0xff3d7f, eyes: 0x7f9aaa,
       hair: { style: 'corto', color: 0x8f887e },
       beard: { style: 'corta', color: 0x6a5c50 },
     },
@@ -65,10 +69,10 @@ export const ROSTER = [
     id: 'gato', name: 'Gato', height: 1.75, festejo: 'avion', accent: 0x3f9a8f,
     stats: { velocidad: 5, potencia: 2, precision: 3 },
     look: {
-      skin: 0xdfa384, shirt: 0x4d74a8, racket: 0x7cff6b,
-      hair: { style: 'rapado', color: 0x9a5a36 },
-      beard: { style: 'corta', color: 0x9a5a36 },
-      cap: { crown: 0x56653b, brim: 0x4b5932, under: 0x3f4a2a, backwards: true },
+      model: 'gato',
+      skin: 0xcb9270, shirt: 0x86a5c4, trim: 0x7492b1, heather: 0.7, shorts: 0x45424a, racket: 0x7cff6b,
+      hair: { style: 'corto', color: 0x35251b },
+      beard: { style: 'corta', color: 0x4d2e1e },
     },
   },
 ];
@@ -88,10 +92,10 @@ export function abilities(stats) {
   };
 }
 
-// En la cancha cada equipo usa su color de remera; la remera propia se ve en la tarjeta
+// Cada uno juega con su propia ropa (look.shirt); del equipo es sólo el short, salvo que tenga uno propio (look.shorts)
 export const TEAM_KITS = [
-  { shirt: 0xff5b35, shorts: 0x161c2b },
-  { shirt: 0xf4f6fa, shorts: 0x0f1c3f },
+  { shorts: 0x161c2b },
+  { shorts: 0x0f1c3f },
 ];
 
 export const byId = id => ROSTER.find(p => p.id === id);

@@ -2,6 +2,9 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<!-- Sólo se acepta código de este sitio y de la versión exacta de Three.js. Si cambia el importmap, correr node test/csp.mjs -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/three@0.170.0/ 'sha256-tGzT25yC0UTgnT5l+f8ng0YoH/YXZRMFK/gcFeuSGBE='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#070b18">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,7 +16,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"},"integrity":{"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js":"sha384-GY5FqjttLCFRt/McQbyaVdCk2O1IQtOeX8Py6NfD89BIAsIyJFRl4UgSXrk2vXAk","https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js":"sha384-9ItPPH2vgKbkvgrqTKq7ptGYe+WuAnqlZtlqleJW4/CJjnM5R7C+efD6iS7ADPJ9","https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js":"sha384-wOjwauvHlJO7K6APr7FmMGH2nupQa3Ndzas9bJZhsAMOK055efJud8ns4aYmASKv"}}</script>
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -31,14 +34,17 @@
 
   <div class="stick-zone" id="stickZone"></div>
   <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
-  <button class="btn panel b1" data-shot="globo">GLOBO</button>
-  <button class="btn panel b2" data-shot="remate">REMATE</button>
-  <button class="btn panel b3" data-shot="dejada">DEJADA</button>
-  <button class="btn main" data-shot="golpe">GOLPE</button>
-  <p class="keys">Flechas o WASD: moverte · J o espacio: golpe · K: globo · L: remate · I: dejada · P: pausa</p>
+  <button class="btn panel b1" data-shot="globo"><span>GLOBO<kbd>K</kbd></span></button>
+  <button class="btn panel b2" data-shot="remate"><span>REMATE<kbd>L</kbd></span></button>
+  <button class="btn panel b3" data-shot="dejada"><span>DEJADA<kbd>I</kbd></span></button>
+  <button class="btn main" data-shot="golpe"><span>GOLPE<kbd>J o espacio</kbd></span></button>
+  <p class="keys">Flechas o WASD: moverte · P: pausa</p>
 </div>
 
-<section class="overlay" id="selectScreen">
+<section class="intro" id="introScreen" hidden>
+  <h1 id="introTitle">PADEL <span>PARK</span></h1>
+</section>
+<section class="overlay" id="selectScreen" hidden>
   <div class="card wide">
     <h1 class="small">PADEL <span>PARK</span></h1>
     <p class="lead">Elegí tu jugador</p>
@@ -52,9 +58,10 @@
       <b class="versus">VS</b>
       <div class="side"><span class="side-label">RIVALES</span><div class="pair" id="pair1"></div></div>
     </div>
+    <p class="draw" id="drawText" aria-live="polite"></p>
     <ul class="how">
       <li>Un set a 6 games con punto de oro. Jugás del lado izquierdo de tu campo, con el anillo verde.</li>
-      <li><b>Golpe:</b> drive o volea · <b>Globo:</b> alto y al fondo · <b>Remate:</b> con la pelota alta · <b>Dejada:</b> corta</li>
+      <li><b>Golpe<i class="key"> (J o espacio)</i>:</b> drive o volea · <b>Globo<i class="key"> (K)</i>:</b> alto y al fondo · <b>Remate<i class="key"> (L)</i>:</b> con la pelota alta · <b>Dejada<i class="key"> (I)</i>:</b> corta</li>
       <li>Apretá el golpe justo antes de que te llegue la pelota; con el joystick elegís hacia qué lado va.</li>
     </ul>
     <div class="actions"><button class="ghost" id="changeBtn">Cambiar</button><button class="cta" id="playBtn">¡A JUGAR!</button></div>
@@ -75,14 +82,13 @@
   </div>
 </section>
 <div class="rotate" id="rotate" hidden>Girá el teléfono para jugar</div>
+<div class="oops" id="oops" role="alert" hidden>
+  <p><b>Algo no salió bien.</b> Revisá tu conexión y volvé a cargar el juego.</p>
+  <div class="actions"><button class="ghost" id="ignoreBtn">Seguir igual</button><button class="cta" id="reloadBtn">Recargar</button></div>
+</div>
 <pre id="errors" hidden></pre>
 
-<script>
-  // Si algo falla, se ve en pantalla (y queda en la página para las pruebas automáticas)
-  function showError(msg) { const el = document.getElementById('errors'); el.hidden = false; el.textContent += msg + '\n'; }
-  addEventListener('error', e => showError(e.message || String(e.error)));
-  addEventListener('unhandledrejection', e => showError(String(e.reason)));
-</script>
-<script type="module" src="src/main.js" onerror="showError('No se pudo cargar src/main.js')"></script>
+<script src="src/errors.js"></script>
+<script type="module" src="src/main.js"></script>
 </body>
 </html>

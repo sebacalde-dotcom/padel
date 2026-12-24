@@ -1,13 +1,17 @@
-// Los jugadores en la cancha y cómo se mueven. El modelo se arma en character.js y las poses están en moves.js.
+// Los jugadores en la cancha y cómo se mueven. Las poses están en moves.js y el modelo sale de Blender (model.js)
+// o, si el jugador no tiene uno, se arma por código (character.js).
 // Los pies se apoyan de verdad en el piso y la pala va a buscar la pelota: de ahí salen rodillas y codos.
 import * as THREE from 'three';
-import { makeCharacter, HIPS_Y, HIP, THIGH, SHIN, UPPER, FORE } from './character.js';
+import { makeCharacter, liftShoulder, armUp } from './character.js';
+import { makeFromModel, hasModel } from './model.js';
 import { READY, JOINTS, BACKSWING, clamp01, smooth, mix, swingPose, reaction, footstep } from './moves.js';
 
 // look: rasgos del jugador (src/roster.js).
-// gear: lo del equipo en la cancha { shirt, shorts, ring }. Sin remera de equipo usa la propia (tarjeta).
-export function makePlayer(look, gear = {}) {
-  const v = makeCharacter(look, gear);
+// gear: lo que lleva en la cancha { shorts: color del equipo, ring: el anillo del que manejás }.
+// height: estatura en metros
+export function makePlayer(look, gear = {}, height = 1.875) {
+  const v = hasModel(look.model) ? makeFromModel(look, gear) : makeCharacter(look, gear);
+  v.root.scale.setScalar(height / v.modelHeight);
   if (gear.ring) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.56, 48), new THREE.MeshBasicMaterial({ color: 0xd4ff3f, transparent: true, opacity: 0.9, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
@@ -20,7 +24,7 @@ export function makePlayer(look, gear = {}) {
 export function disposePlayer(v) {
   v.root.removeFromParent();
   v.root.traverse(o => {
-    o.geometry?.dispose();
+    if (!o.geometry?.userData.shared) o.geometry?.dispose();
     o.skeleton?.dispose();
     for (const m of [].concat(o.material ?? [])) { m.map?.dispose(); m.dispose(); }
   });
@@ -33,12 +37,12 @@ export function posePortrait(v) {
   j.rSh.rotation.set(0.05, 0, -0.14); j.rEl.rotation.set(-0.25, 0, 0); j.rHand.rotation.set(0, 0, 0);
   j.lSh.rotation.set(0.05, 0, 0.14); j.lEl.rotation.set(-0.25, 0, 0);
   for (const k of ['rHip', 'lHip', 'rKnee', 'lKnee']) j[k].rotation.set(0, 0, 0);
-  v.hips.position.y = 0.97;
+  v.hips.position.y = v.dims.HIPS_Y + 0.02;
+  v.settle(v);
 }
 
-const ANKLE = HIPS_Y + HIP[1] - THIGH - SHIN;   // altura del tobillo con el pie apoyado
 const SWEET = 0.355;                            // de la mano al centro de la pala
-const vec = new THREE.Vector3(), quat = new THREE.Quaternion(), quat2 = new THREE.Quaternion(), euler = new THREE.Euler();
+const vec = new THREE.Vector3(), quat = new THREE.Quaternion(), quat2 = new THREE.Quaternion(), euler = new THREE.Euler(), shift = new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -54,10 +58,10 @@ function bendLeg(to, a, b) {
 }
 
 // Lleva la punta del brazo a `to`, medido desde el hombro, con el codo hacia abajo y afuera.
-// weight: 0 deja la pose como está, 1 llega justo. b: del codo a la punta (mano o centro de la pala)
+// weight: 0 deja la pose como está, 1 llega justo. a: del hombro al codo; b: del codo a la punta (mano o centro de la pala)
 const up = new THREE.Vector3(), dir = new THREE.Vector3(), pole = new THREE.Vector3(), side = new THREE.Vector3(), basis = new THREE.Matrix4(), bent = new THREE.Quaternion();
-function aimArm(shoulder, elbow, to, b, s, weight) {
-  const a = UPPER, d = clamp(to.length(), Math.abs(a - b) + 0.02, (a + b) * 0.995);
+function aimArm(shoulder, elbow, to, a, b, s, weight) {
+  const d = clamp(to.length(), Math.abs(a - b) + 0.02, (a + b) * 0.995);
   const bend = Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1));
   const lift = Math.acos(clamp((d * d + a * a - b * b) / (2 * a * d), -1, 1));
   dir.copy(to).normalize();
@@ -73,6 +77,7 @@ function aimArm(shoulder, elbow, to, b, s, weight) {
 // v: lo que devuelve makePlayer; p: el jugador en game.js; game: el partido (sin él, se queda en guardia)
 export function animatePlayer(v, p, dt, game) {
   const snap = !v.pose || dt === 0, scale = v.root.scale.x;
+  const { HIPS_Y, HIP, THIGH, SHIN, UPPER, FORE, SHOULDER, ANKLE } = v.dims;
   const ease = rate => (snap ? 1 : 1 - Math.exp(-dt * rate));
 
   // ---- Qué está haciendo ----
@@ -175,6 +180,7 @@ export function animatePlayer(v, p, dt, game) {
 
   // ---- Cabeza y brazos ----
   for (const j of ['neck', 'rSh', 'rEl', 'rHand', 'lSh', 'lEl']) J[j].rotation.set(...v.pose[j]);
+  liftShoulder(J.rSh, -1, armUp(J.rSh), SHOULDER); liftShoulder(J.lSh, 1, armUp(J.lSh), SHOULDER);
   v.root.updateMatrixWorld(true);
   const { ball } = game ?? {};
   if (ball && !react) {   // sigue la pelota con la mirada
@@ -188,11 +194,24 @@ export function animatePlayer(v, p, dt, game) {
     v.look = v.pose.neck.slice(0, 2);
   }
 
+  // Hacia dónde mira la palma: adelante en la derecha, atrás en el revés y el remate, adentro en espera
+  const palm = !act || react ? Math.PI / 2 : act.side === 'reves' || act.kind === 'remate' ? Math.PI : 0;
+  v.palm = snap ? palm : v.palm + (palm - v.palm) * ease(14);
+
   // En el impacto, la pala está donde está la pelota
   const meet = act?.at && busy ? (act.t < 0 ? clamp01(1 + act.t / BACKSWING) ** 2 : 1 - smooth(0.01, 0.2, act.t)) : 0;
   if (meet > 0) {
-    J.spine.worldToLocal(vec.set(act.at.x, act.at.y, act.at.z)).sub(J.rSh.position);
-    aimArm(J.rSh, J.rEl, vec, FORE + SWEET, -1, meet);
+    J.spine.worldToLocal(vec.set(act.at.x, act.at.y, act.at.z));
+    const rise = smooth(-0.1, 0.95, dir.copy(vec).sub(J.rSh.position).normalize().y);
+    liftShoulder(J.rSh, -1, THREE.MathUtils.lerp(armUp(J.rSh), rise, meet), SHOULDER);
+    vec.sub(J.rSh.position);
+    if (v.grip) {   // el mango no pasa justo por la muñeca: se prueba el brazo y se corrige lo que se corre la pala
+      quat.copy(J.rSh.quaternion); quat2.copy(J.rEl.quaternion);
+      aimArm(J.rSh, J.rEl, vec, UPPER, FORE + SWEET, -1, 1);
+      vec.sub(shift.set(v.grip.position.x, 0, v.grip.position.z).applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.palm).applyQuaternion(J.rEl.quaternion).applyQuaternion(J.rSh.quaternion));
+      J.rSh.quaternion.copy(quat); J.rEl.quaternion.copy(quat2);
+    }
+    aimArm(J.rSh, J.rEl, vec, UPPER, FORE + SWEET, -1, meet);
     J.rHand.quaternion.slerp(bent.identity(), meet);
   }
   // La mano izquierda: en espera y al armar el revés sostiene la pala; al sacar, la pelota
@@ -203,6 +222,7 @@ export function animatePlayer(v, p, dt, game) {
     J.rSh.updateMatrixWorld(true);
     if (serving) vec.set(ball.x, ball.y - 0.05, ball.z); else J.rHand.localToWorld(vec.set(0, -0.2, 0));
     J.spine.worldToLocal(vec).sub(J.lSh.position);
-    aimArm(J.lSh, J.lEl, vec, FORE + 0.06, 1, w);
+    aimArm(J.lSh, J.lEl, vec, UPPER, FORE + 0.06, 1, w);
   }
+  v.settle(v);
 }

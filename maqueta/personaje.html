@@ -17,13 +17,15 @@
 <script>addEventListener('error', e => { document.getElementById('info').textContent = e.message; });</script>
 <script type="module">
 // Los personajes del juego, uno al lado del otro. ?vista=cara los muestra de cerca
-// y ?vista=festejos, en movimiento, con el festejo de cada uno.
+// y ?vista=festejos, en movimiento, con el festejo de cada uno. ?vista=golpes&jugador=jochi: uno solo, en cada golpe.
+// Con &liviano muestra la versión para celular.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlayer, animatePlayer, posePortrait } from '../src/view/players.js';
-import { MODEL_HEIGHT } from '../src/view/character.js';
+import { loadModels } from '../src/view/model.js';
 import { ROSTER, TEAM_KITS } from '../src/roster.js';
 
+await loadModels(ROSTER, { base: '../', light: new URLSearchParams(location.search).has('liviano') });
 const vista = new URLSearchParams(location.search).get('vista'), face = vista === 'cara', party = vista === 'festejos';
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -52,13 +54,23 @@ floor.receiveShadow = true;
 scene.add(floor);
 
 const t0 = performance.now(), list = [];
-ROSTER.forEach((p, i) => {
-  const v = makePlayer(p.look, face ? {} : TEAM_KITS[i % 2]);
+// Cada golpe justo cuando la pala toca la pelota: [golpe, lado, altura, costado, adelante]
+const HITS = [null, ['golpe', 'derecha', 0.85, -0.75, 0.45], ['golpe', 'reves', 0.85, 0.6, 0.55], ['remate', 'derecha', 2.35, -0.2, 0.35], ['globo', 'derecha', 0.5, -0.6, 0.5], ['saque', 'derecha', 0.8, -0.5, 0.4], ['golpe', 'derecha', 0.35, -1.0, 0.4], 'corre'];
+const star = vista === 'golpes' && (ROSTER.find(p => p.id === new URLSearchParams(location.search).get('jugador')) ?? ROSTER[0]);
+if (star) HITS.forEach((hit, i) => {
+  const v = makePlayer(star.look, TEAM_KITS[i % 2], star.height), x = (i % 4 - 1.5) * 1.75, z = i < 4 ? -1.2 : 1.2;
+  v.root.position.set(x, 0, z);
+  const at = Array.isArray(hit) && { x: x + hit[3], y: hit[2], z: z + hit[4] };
+  scene.add(v.root);
+  list.push({ v, s: { x, z, vx: hit === 'corre' ? 3 : 0, vz: hit === 'corre' ? 3 : 0, yaw: 0, swing: at ? { kind: hit[0], side: hit[1], t: 0.15, at } : null } });
+  if (at) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.033), new THREE.MeshBasicMaterial({ color: 0xe8ff3a })); b.position.copy(at); scene.add(b); }
+});
+else ROSTER.forEach((p, i) => {
+  const v = makePlayer(p.look, face ? {} : TEAM_KITS[i % 2], p.height);
   const x = (i - (ROSTER.length - 1) / 2) * (face ? 0.52 : 1.1);
   const swing = !face && i % 3 === 1 ? { kind: 'golpe', side: 'derecha', t: 0.15 } : null;
   v.root.position.x = x;
   v.festejo = p.festejo;
-  v.root.scale.setScalar(p.height / MODEL_HEIGHT);
   scene.add(v.root);
   list.push({ v, s: { x, z: 0, vx: !face && i === 5 ? 4 : 0, vz: 0, yaw: face ? 0.3 : 0.4, swing }, still: face || i === 0 });
 });
@@ -66,6 +78,7 @@ document.getElementById('info').textContent = `${Math.round(performance.now() - 
 for (const { v, s, still } of list) {
   v.root.rotation.y = s.yaw;
   animatePlayer(v, s, 0);
+  if (star) for (let i = 0; i < 20; i++) animatePlayer(v, s, 0);
   if (still) posePortrait(v);
 }
 
@@ -74,6 +87,7 @@ function draw() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   if (face) { camera.position.set(0, 1.72, 4.6); camera.lookAt(0, 1.62, 0); }
+  else if (star) { camera.position.set(-1.2, 2.4, 9.6); camera.lookAt(0, 0.95, 0); }
   else { camera.position.set(0, 1.7, 6.6); camera.lookAt(0, 0.95, 0); }
   camera.updateProjectionMatrix();
   renderer.render(scene, camera);

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Retratos de las tarjetas</title>
+<style>body{font:16px system-ui;background:#2a6f9a;color:#fff;margin:24px}#lista{display:flex;flex-wrap:wrap;gap:16px}a{color:inherit;text-align:center}img{display:block;width:240px}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<h1>Retratos de las tarjetas</h1>
+<p>Cuando cambie un personaje, tocá su retrato para bajarlo y guardalo en la carpeta «retratos».</p>
+<div id="lista"></div>
+<script type="module">
+import { ROSTER } from '../src/roster.js';
+import { loadModels } from '../src/view/model.js';
+import { renderPortraits } from '../src/view/portraits.js';
+
+await loadModels(ROSTER, { base: '../' });
+const urls = renderPortraits(ROSTER, 480, 576);
+for (const p of ROSTER) {
+  const img = new Image();
+  img.src = urls[p.id];
+  await img.decode();
+  const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 576 });
+  canvas.getContext('2d').drawImage(img, 0, 0);
+  img.src = canvas.toDataURL('image/webp', 0.88);
+  img.alt = `Retrato de ${p.name}`;
+  const link = Object.assign(document.createElement('a'), { href: img.src, download: `${p.id}.webp` });
+  link.append(img, p.name);
+  document.getElementById('lista').append(link);
+}
+document.body.dataset.listo = 'si';
+</script>
+</body>
+</html>

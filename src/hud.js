@@ -7,7 +7,7 @@ export class Hud {
     this.pts = [$('pts0'), $('pts1')];
     this.games = [$('games0'), $('games1')];
     this.serve = [$('serve0'), $('serve1')];
-    this.screens = { select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen') };
+    this.screens = { intro: $('introScreen'), select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen') };
     this.msgTimer = null;
     document.body.classList.toggle('touch', touch);
   }
@@ -49,6 +49,16 @@ export class Hud {
   }
 
   orientation(portrait) { $('rotate').hidden = !(portrait && touch); }
+
+  // Título de la cinemática
+  title(on) { $('introTitle').classList.toggle('on', on); }
+
+  // El botón de jugar: 'hidden' durante el sorteo, 'loading' mientras bajan los personajes y 'ready'
+  play(state) {
+    $('playBtn').classList.toggle('off', state === 'hidden');
+    $('playBtn').disabled = state !== 'ready';
+    $('playBtn').textContent = state === 'loading' ? 'Cargando jugadores…' : '¡A JUGAR!';
+  }
 
   show(name) {
     for (const [key, el] of Object.entries(this.screens)) el.hidden = key !== name;
