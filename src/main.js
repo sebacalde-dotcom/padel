@@ -2,11 +2,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Game } from './game.js';
+import { GameCamera } from './view/camera.js';
 import { predict, sideOf } from './physics.js';
 import { buildCourt } from './view/court.js';
+import { MODEL_HEIGHT } from './view/character.js';
+import { buildStadium } from './view/stadium.js';
 import { makePlayer, animatePlayer, disposePlayer } from './view/players.js';
 import { renderPortraits } from './view/portraits.js';
-import { ROSTER, TEAM_KITS, byId, drawLineup } from './roster.js';
+import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js';
 import { Menu } from './menu.js';
 import { BallView } from './view/ball.js';
 import { Input } from './input.js';
@@ -18,28 +21,29 @@ const params = new URLSearchParams(location.search);
 const demo = params.has('demo');
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+let quality = Math.min(window.devicePixelRatio, 2);
+renderer.setPixelRatio(quality);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x070b18);
-scene.fog = new THREE.Fog(0x070b18, 30, 70);
+scene.fog = new THREE.Fog(0xc3cfe0, 45, 150);   // bruma, detrás de la cancha
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.45;
-scene.add(new THREE.HemisphereLight(0xd6e6ff, 0x1a2344, 1.1));
-const sun = new THREE.DirectionalLight(0xfff7ea, 2.6);
-sun.position.set(5, 16, -7);
+scene.environmentIntensity = 0.3;
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x4d6f9e, 1.25));
+const sun = new THREE.DirectionalLight(0xffd7a0, 3.1);   // sol bajo: sombras largas
+sun.position.set(11, 12, -9);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 13, bottom: -13, near: 2, far: 40 });
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 11, bottom: -11, near: 1, far: 40 });
 sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
 scene.add(sun);
-buildCourt(scene, renderer);
+const court = buildCourt(scene, renderer);
+const stadium = buildStadium(scene);
 
 const game = new Game({ demo });
 let views = [], lineup = [];
@@ -47,9 +51,12 @@ let views = [], lineup = [];
 // lineup: [vos, compañero, rival, rival], tomados de ROSTER
 function setLineup(players) {
   lineup = players;
+  game.setLineup(players);
   views.forEach(disposePlayer);
   views = players.map((p, i) => {
     const v = makePlayer(p.look, { ...TEAM_KITS[i < 2 ? 0 : 1], ring: i === 0 && !demo });
+    v.root.scale.setScalar((p.height ?? DEFAULT_HEIGHT) / MODEL_HEIGHT);   // altura real de cada uno
+    v.festejo = p.festejo;
     scene.add(v.root);
     return v;
   });
@@ -57,8 +64,8 @@ function setLineup(players) {
 }
 const ballView = new BallView(scene);
 
-const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 200);
-camera.position.set(0, 8.6, -16.2);
+const view = new GameCamera();
+const camera = view.three;
 const input = new Input();
 const hud = new Hud();
 const sound = new Sound();
@@ -66,9 +73,7 @@ const sound = new Sound();
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.fov = Math.min(80, 46 * Math.max(1, 2.1 / camera.aspect) ** 0.75);   // que entre la cancha a lo ancho
-  camera.updateProjectionMatrix();
+  view.resize(w / h);
   hud.orientation(h > w);
 }
 addEventListener('resize', resize);
@@ -107,6 +112,7 @@ function handleEvents() {
         if (e.info?.game) sub += e.info.team === 0 ? ' · Game para ustedes' : ' · Game rival';
         else if (e.info?.golden) sub += ' · era punto de oro';
         hud.message(e.winner < 0 ? 'Se repite' : e.winner === 0 ? '¡Punto!' : 'Punto rival', sub);
+        if (e.winner >= 0) stadium.cheer(e.info?.game ? 1 : e.winner === 0 ? 0.7 : 0.35);   // el público está con vos
         if (e.winner >= 0) sound.play(e.winner === 0 ? 'win' : 'lose');
         break;
       }
@@ -121,11 +127,12 @@ function handleEvents() {
 
 const tmp = new THREE.Vector3();
 function draw(dt) {
-  game.players.forEach((p, i) => animatePlayer(views[i], p, dt));
+  game.players.forEach((p, i) => animatePlayer(views[i], p, dt, game));
   ballView.update(game.ball, game.ball.active || game.state === 'serve', dt);
   const me = game.human;
-  camera.position.x += ((me ? me.x * 0.2 : 0) - camera.position.x) * Math.min(1, dt * 2);
-  camera.lookAt(camera.position.x * 0.6, 0, 0.2);
+  if (!paused) view.update(game, dt);
+  court.nearWall(view.amount.value);
+  stadium.update(dt);
   renderer.render(scene, camera);
   if (me) {
     views[0].head.getWorldPosition(tmp);
@@ -135,12 +142,27 @@ function draw(dt) {
   }
 }
 
+// Si el dispositivo no llega a unos 40 cuadros por segundo, baja de a poco la nitidez para que siga fluido
+let slow = 0, frames = 0;
+function adaptQuality(seconds) {
+  if (seconds > 0.25) return;   // volvió de otra pestaña: no cuenta
+  slow += seconds;
+  if (++frames < 90) return;
+  if (slow / frames > 0.025 && quality > 1) {
+    quality = Math.max(1, quality * 0.8);
+    renderer.setPixelRatio(quality);
+    resize();
+  }
+  slow = frames = 0;
+}
+
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.getDelta(), dt = Math.min(elapsed, 0.05);
+  if (running && !paused) adaptQuality(elapsed);
   const controls = input.read();
   if (running && !paused) {
-    game.update(dt, demo ? {} : controls);
+    game.update(dt, demo ? {} : view.toCourt(controls));
     handleEvents();
   }
   draw(dt);

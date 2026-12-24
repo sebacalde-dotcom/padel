@@ -10,6 +10,7 @@ export const GRAVITY = 9.81;
 export const HALF_W = 5;
 export const HALF_L = 10;
 export const SERVICE_Z = 6.95;      // línea de saque, medida desde la red
+export const FENCE = 2.5;           // alto del alambrado lateral (el reglamento dice 3 m)
 
 const DRAG = 0.016;                 // arrastre cuadrático (1/m)
 const SPIN_ACCEL = 4;               // caída extra con liftado, o sustentación con cortado, a 20 m/s
@@ -21,14 +22,14 @@ const STEP = 1 / 240;
 export const netHeight = x => 0.88 + 0.04 * Math.min(1, (x / HALF_W) ** 2);
 export const sideOf = z => (z < 0 ? 0 : 1);
 
-// Cerramiento reglamentario: fondos con 3 m de vidrio y malla hasta 4 m;
-// laterales con vidrio escalonado (3 m y 2 m) y malla de 3 m en el centro.
+// Cerramiento: fondos con 3 m de vidrio y malla hasta 4 m;
+// laterales con vidrio escalonado (3 m y 2 m) y alambrado de 2,5 m en el centro.
 export function wallAt(kind, along) {
   if (kind === 'back') return { glass: 3, top: 4 };
   const a = Math.abs(along);
   if (a >= 8) return { glass: 3, top: 4 };
-  if (a >= 6) return { glass: 2, top: 3 };
-  return { glass: 0, top: 3 };
+  if (a >= 6) return { glass: 2, top: FENCE };
+  return { glass: 0, top: FENCE };
 }
 
 export const createBall = () => ({ x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, active: false, out: false, rolling: false });

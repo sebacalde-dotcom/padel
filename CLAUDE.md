@@ -21,7 +21,10 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - `src/view/*` es lo que se dibuja: cancha, jugadores y pelota. `src/main.js` une todo con `input.js`, `hud.js` y `sound.js`.
 - Los jugadores son amigos del usuario:
   - `src/roster.js` tiene el apodo y los rasgos de cada uno, y sortea las parejas.
-  - `src/view/looks.js` arma la cara, el pelo, la barba, los anteojos y la gorra.
+  - `src/view/character.js` modela los personajes: el cuerpo es común a todos (se calcula una vez) y la cabeza sale de los rasgos de cada uno. `maqueta/personaje.html` los muestra (`?vista=cara`, de cerca).
+  - `src/view/moves.js` tiene las poses (golpes, festejos y lamentos) y `src/view/players.js` las anima: los pies se apoyan en el piso y la pala va a buscar la pelota. `game.js` avisa con `p.prep` cuándo y dónde le va a pegar cada uno. Los festejos se ven en `maqueta/personaje.html?vista=festejos`.
+  - `src/view/camera.js`, la cámara.
+  - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y luces.
   - `src/view/portraits.js` saca los retratos de las tarjetas con el mismo modelo 3D.
   - `src/menu.js` maneja las pantallas de elegir jugador y de parejas.
 - Las fotos de referencia de los amigos van en `fotos/`, que Git ignora, y nunca se suben porque el sitio es público. En el código sólo quedan rasgos.
@@ -31,16 +34,18 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 ## Convenciones del mundo
 - Todo en metros. x va a lo ancho (−5..5), y hacia arriba, z a lo largo (−10..10), y la red está en z = 0.
 - El equipo 0 (el del jugador) juega en z < 0 y mira a +z, así que su derecha es −x. El jugador humano es el 0 y cubre la mitad x > 0, que en pantalla queda a la izquierda.
-- Medidas FIP:
+- Medidas FIP (menos el alambrado):
   - cancha de 20 × 10 m;
   - red de 0,88 m en el centro y 0,92 m en los postes;
   - líneas de saque a 6,95 m de la red;
   - fondos con 3 m de vidrio y 1 m de malla;
-  - laterales escalonados (ver `wallAt` en `physics.js`).
+  - laterales escalonados (ver `wallAt` en `physics.js`), con el alambrado a 2,5 m: lo pidió el usuario, el reglamento dice 3 m.
+- Los jugadores miden entre 1,65 y 1,80 m: `height` en `src/roster.js` (sin ese dato usan `DEFAULT_HEIGHT`).
 - Reglas:
   - punto de oro;
   - set a 6 games (si llegan a 6-6, se define 7-6);
   - dos saques;
+  - (equilibrio) unos 35 a 45 de cada 100 puntos se ganan con un buen golpe; el resto son errores, que suben si el jugador llega apurado (`pressure` en `game.js`);
   - pierde el punto quien deja picar dos veces la pelota, o manda la pelota a la pared rival sin que pique antes.
 
 ## Capturas sin abrir el navegador

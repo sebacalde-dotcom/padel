@@ -1,10 +1,12 @@
 // Cancha reglamentaria en 3D: césped azul con líneas, red y cerramiento de vidrio y malla.
 // Las medidas son las mismas que usa la física (src/physics.js).
 import * as THREE from 'three';
-import { HALF_W, HALF_L, SERVICE_Z, netHeight } from '../physics.js';
+import { HALF_W, HALF_L, SERVICE_Z, FENCE, netHeight } from '../physics.js';
 
 export function buildCourt(scene, renderer) {
-  scene.add(floor(renderer), surroundings(), net(), walls());
+  const enclosure = walls();
+  scene.add(floor(renderer), net(), enclosure.group);
+  return { nearWall: enclosure.nearWall };
 }
 
 function floor(renderer) {
@@ -33,18 +35,6 @@ function floor(renderer) {
   mesh.rotation.x = -Math.PI / 2;
   mesh.receiveShadow = true;
   return mesh;
-}
-
-function surroundings() {
-  const group = new THREE.Group();
-  const plat = new THREE.Mesh(new THREE.BoxGeometry(15, 0.3, 27), new THREE.MeshStandardMaterial({ color: 0x151d33, roughness: 0.9 }));
-  plat.position.y = -0.155;
-  plat.receiveShadow = true;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x05070e, roughness: 1 }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.3;
-  group.add(plat, ground);
-  return group;
 }
 
 function net() {
@@ -83,8 +73,9 @@ function net() {
   return group;
 }
 
-// Fondos: 3 m de vidrio + 1 m de malla. Laterales: vidrio de 3 m y de 2 m, y malla de 3 m en el centro.
-// El fondo cercano a la cámara va atenuado para que no tape a tu jugador.
+// Fondos: 3 m de vidrio + 1 m de malla. Laterales: vidrio de 3 m y de 2 m, y alambrado de 2,5 m en el centro.
+// El fondo cercano a la cámara va casi invisible para que no tape a tu jugador,
+// y aparece cuando la pelota va a rebotar ahí (nearWall, de 0 a 1).
 function walls() {
   const group = new THREE.Group();
   const T = 0.012;
@@ -104,9 +95,9 @@ function walls() {
   })();
   const glassMat = opacity => new THREE.MeshPhysicalMaterial({
     color: 0xe3faff, alphaMap: streaks, transparent: true, opacity, roughness: 0.04, metalness: 0,
-    clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false,
+    clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.2, side: THREE.DoubleSide, depthWrite: false,
   });
-  const glassFar = glassMat(0.85), glassNear = glassMat(0.3);
+  const glassFar = glassMat(0.5), glassNear = glassMat(0.3);
   const edgeFar = new THREE.LineBasicMaterial({ color: 0xbff7ec, transparent: true, opacity: 1 });
   const edgeNear = new THREE.LineBasicMaterial({ color: 0xa6f0e2, transparent: true, opacity: 0.35 });
 
@@ -151,15 +142,21 @@ function walls() {
       glass(2, 3, sx * HALF_W, s * 9, RY, false);
       glass(2, 2, sx * HALF_W, s * 7, RY, false);
       mesh(2, 1, sx * HALF_W, 3, s * 9, RY, false);
-      mesh(2, 1, sx * HALF_W, 2, s * 7, RY, false);
+      mesh(2, FENCE - 2, sx * HALF_W, 2, s * 7, RY, false);
       post(sx * (HALF_W + 0.05), s * (HALF_L + 0.05), 0, 4);
       post(sx * (HALF_W + 0.05), s * 8, 0, 4);
-      post(sx * (HALF_W + 0.05), s * 6, 0, 3);
+      post(sx * (HALF_W + 0.05), s * 6, 0, FENCE);
     }
   }
   for (const sx of [-1, 1]) {
-    mesh(12, 3, sx * HALF_W, 0, 0, RY, false);
-    for (const z of [-4, -2, 0, 2, 4]) post(sx * (HALF_W + 0.05), z, 0, 3);
+    mesh(12, FENCE, sx * HALF_W, 0, 0, RY, false);
+    for (const z of [-4, -2, 0, 2, 4]) post(sx * (HALF_W + 0.05), z, 0, FENCE);
   }
-  return group;
+  const nearWall = k => {
+    glassNear.opacity = 0.08 + 0.42 * k;
+    edgeNear.opacity = 0.12 + 0.6 * k;
+    meshNear.opacity = 0.05 + 0.05 * k;
+  };
+  nearWall(0);
+  return { group, nearWall };
 }

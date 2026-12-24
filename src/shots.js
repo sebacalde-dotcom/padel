@@ -1,14 +1,17 @@
 // Golpes: cada tipo tiene su forma de trayectoria (velocidad, altura y efecto).
 // solveShot calcula la velocidad inicial para que la pelota pique en el objetivo,
 // usando la misma física del juego (con aire y efecto), y la sube si no pasa la red.
-import { R, GRAVITY, fly, netHeight } from './physics.js';
+import { R, GRAVITY, fly, netHeight, predict } from './physics.js';
 
 // depth: dónde pica, medido desde la red (m). spin: + liftado, - cortado.
 export const SHOTS = {
-  golpe:  { depth: [5.6, 8.6], speed: [16, 21], spin: 0.35 },                   // drive o volea
-  globo:  { depth: [7.4, 9.4], apex: [4.6, 7.6], speed: [14, 18], spin: 0.1 },  // alto; si sale corto, se remata
-  remate: { depth: [3.5, 6.5], speed: [23, 28], spin: 0 },                      // fuerte, hacia abajo
-  dejada: { depth: [1.0, 2.6], speed: [6, 11], spin: -0.9 },                    // corta, se muere al picar
+  golpe:  { depth: [5.6, 8.4], speed: [16, 21], spin: 0.35 },                   // drive o volea
+  globo:  { depth: [7.4, 9.0], apex: [4.6, 7.6], speed: [14, 18], spin: 0.1 },  // alto; si sale corto, se remata
+  // El remate pica cerca de la red y sale disparado para arriba: puede irse por encima del fondo
+  remate: { depth: [2.0, 4.5], speed: [22, 28], spin: 0 },
+  dejada: { depth: [1.0, 2.2], speed: [6, 11], spin: -0.9 },                    // corta, se muere al picar
+  // Volea o pelota cómoda cerca de la red: más rápida que un golpe desde el fondo
+  ataque: { depth: [4.8, 8.0], speed: [17, 22], spin: 0.1 },
   saque:  { depth: [4.4, 6.3], speed: [12.5, 14.5], spin: 0.25 },               // de abajo, al cuadro cruzado
 };
 
@@ -30,7 +33,8 @@ function flight(from, vx, vy, vz, spin) {
 
 // Velocidad inicial para ir desde `from` (la pelota) hasta `to` (el pique).
 // k (0..1) elige dentro del rango de velocidad o altura de ese golpe.
-export function solveShot(type, from, to, k = 0.5) {
+// power multiplica la velocidad: sale de la potencia del jugador (src/roster.js).
+export function solveShot(type, from, to, k = 0.5, power = 1) {
   const cfg = SHOTS[type];
   const dx = to.x - from.x, dz = to.z - from.z;
   const d = Math.max(0.5, Math.hypot(dx, dz)), ux = dx / d, uz = dz / d;
@@ -55,7 +59,7 @@ export function solveShot(type, from, to, k = 0.5) {
   }
 
   // Resto: velocidad horizontal fija (se baja si no pasa la red) y se busca la vertical
-  let hs = type === 'dejada' ? Math.min(cfg.speed[1], Math.max(cfg.speed[0], d * 0.85)) : lerp(cfg.speed, k);
+  let hs = type === 'dejada' ? Math.min(cfg.speed[1], Math.max(cfg.speed[0], d * 0.85)) : lerp(cfg.speed, k) * power;
   let best = null;
   for (let i = 0; i < 7; i++, hs *= 0.88) {
     let lo = -0.8 * hs, hi = 0.75 * hs, r;
@@ -68,4 +72,21 @@ export function solveShot(type, from, to, k = 0.5) {
     if (r.clear > MIN_CLEAR) return best;
   }
   return best;
+}
+
+// Remate ganador: busca un pique que la saque de la cancha por arriba (por tres o por cuatro).
+// Sólo sale si la pelota está alta y cerca de la red. Devuelve null si desde ahí no se puede.
+export function winningSmash(from, dir, aim, power = 1) {
+  const tries = [];
+  for (const x of [aim * 3.5, Math.sign(aim || 1) * 4.2]) for (const k of [1, 0.3]) for (const depth of [2, 2.8, 3.6, 4.4, 5.2]) tries.push([x, depth, k]);
+  for (const [x, depth, k] of tries) {
+    const v = solveShot('remate', from, { x, y: R, z: dir * depth }, k, power);
+    let bounces = 0;
+    for (const p of predict({ ...from, ...v, active: true, out: false, rolling: false }, 1.8)) {
+      if (p.net || (bounces === 0 && p.wall)) break;
+      if (p.floor && ++bounces > 1) break;
+      if (p.out) { if (bounces === 1) return v; break; }
+    }
+  }
+  return null;
 }

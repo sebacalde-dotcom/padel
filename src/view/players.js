@@ -1,117 +1,27 @@
-// Jugadores low-poly articulados y sus animaciones: esperar, correr y cada golpe.
-// El cuerpo se arma con formas que siguen el contorno (torso de una pieza, hombros
-// y mangas que continúan el brazo). Los rasgos de la cara están en looks.js.
+// Los jugadores en la cancha y cómo se mueven. El modelo se arma en character.js y las poses están en moves.js.
+// Los pies se apoyan de verdad en el piso y la pala va a buscar la pelota: de ahí salen rodillas y codos.
 import * as THREE from 'three';
-import { R as HEAD_R, addFace, addHair, addBeard, addGlasses, addCap, shirtTexture } from './looks.js';
-
-// Perfil de la remera, de la cintura al cuello: [radio, altura]
-const TORSO = [
-  [0, -0.11], [0.125, -0.11], [0.142, -0.02], [0.152, 0.12], [0.163, 0.28],
-  [0.175, 0.4], [0.18, 0.46], [0.168, 0.52], [0.132, 0.57], [0.082, 0.6], [0.058, 0.62], [0, 0.625],
-].map(([r, y]) => new THREE.Vector2(r, y));
-
-function makeRacket(color) {
-  const shape = new THREE.Shape();
-  shape.absellipse(0, 0, 0.13, 0.155, 0, Math.PI * 2, false);
-  for (let j = -4; j <= 4; j++) for (let i = -3; i <= 3; i++) {
-    const x = i * 0.03 + (j % 2 ? 0.015 : 0), y = j * 0.028;
-    if ((x / 0.1) ** 2 + (y / 0.125) ** 2 > 1) continue;
-    const h = new THREE.Path(); h.absarc(x, y, 0.0065, 0, Math.PI * 2, true); shape.holes.push(h);
-  }
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.007, bevelSegments: 2, curveSegments: 24 });
-  geo.translate(0, 0, -0.011);
-  const face = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.15 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x121418, roughness: 0.45 });
-  const r = new THREE.Group();
-  const head = new THREE.Mesh(geo, [face, dark]); head.position.y = -0.33; head.castShadow = true; r.add(head);
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.15, 10), dark); grip.position.y = -0.04; r.add(grip);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.055, 0.07, 10), face); neck.position.y = -0.15; r.add(neck);
-  return r;
-}
+import { makeCharacter, HIPS_Y, HIP, THIGH, SHIN, UPPER, FORE } from './character.js';
+import { READY, JOINTS, BACKSWING, clamp01, smooth, mix, swingPose, reaction, footstep } from './moves.js';
 
 // look: rasgos del jugador (src/roster.js).
 // gear: lo del equipo en la cancha { shirt, shorts, ring }. Sin remera de equipo usa la propia (tarjeta).
 export function makePlayer(look, gear = {}) {
-  const mat = (c, extra) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, ...extra });
-  const shirtColor = gear.shirt ?? look.shirt;
-  const skin = mat(look.skin);
-  const shirt = !gear.shirt && look.pattern
-    ? new THREE.MeshStandardMaterial({ map: shirtTexture(look.pattern, look.shirt), roughness: 0.8 })
-    : mat(shirtColor);
-  const trim = mat(new THREE.Color(shirtColor).multiplyScalar(0.75));
-  const shorts = mat(gear.shorts ?? 0x1b2130);
-  const sole = mat(0xf4f4f4), shoe = mat(0xe9edf3), sock = mat(0xffffff);
-
-  const root = new THREE.Group();
-  const grp = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-  const add = (parent, geo, m, x = 0, y = 0, z = 0) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); me.castShadow = true; parent.add(me); return me; };
-  const cyl = (a, b, h, seg = 14) => new THREE.CylinderGeometry(a, b, h, seg);
-  const ball = (r, seg = 12) => new THREE.SphereGeometry(r, seg, Math.round(seg * 0.8));
-
-  const hips = grp(root, 0, 0.95, 0);
-  add(hips, cyl(0.15, 0.178, 0.34, 20), shorts, 0, -0.11, 0).scale.set(1.16, 1, 0.84);
-
-  const leg = s => {
-    const hip = grp(hips, 0.092 * s, -0.07, 0);
-    add(hip, cyl(0.072, 0.058, 0.4), skin, 0, -0.22, 0);
-    const knee = grp(hip, 0, -0.44, 0);
-    add(knee, ball(0.058), skin);
-    add(knee, cyl(0.055, 0.044, 0.38), skin, 0, -0.2, 0);
-    add(knee, cyl(0.05, 0.048, 0.12, 12), sock, 0, -0.37, 0);
-    const foot = grp(knee, 0, -0.44, 0);
-    add(foot, new THREE.BoxGeometry(0.108, 0.04, 0.24), sole, 0, -0.025, 0.045);
-    add(foot, ball(0.075, 14), shoe, 0, 0.005, 0.03).scale.set(0.75, 0.72, 1.55);
-    return { hip, knee, foot };
-  };
-
-  const spine = grp(hips, 0, 0.04, 0);
-  add(spine, new THREE.LatheGeometry(TORSO, 26), shirt).scale.set(1.2, 1, 0.78);
-  add(spine, cyl(0.05, 0.058, 0.1), skin, 0, 0.6, 0);
-  const collar = add(spine, new THREE.TorusGeometry(0.064, 0.014, 8, 24), trim, 0, 0.585, 0);
-  collar.rotation.x = Math.PI / 2;
-  collar.scale.set(1.26, 0.95, 1);
-
-  const head = grp(spine, 0, 0.695, 0.012);
-  add(head, ball(HEAD_R, 26), skin).scale.set(1, 1.05, 0.98);
-  addFace(head, look);
-  addHair(head, look);
-  addBeard(head, look);
-  addGlasses(head, look);
-  addCap(head, look);
-
-  const arm = s => {
-    // El brazo sale del torso afinándose: nada sobresale como una pelota
-    const sh = grp(spine, 0.185 * s, 0.465, 0);
-    add(sh, ball(0.055, 14), shirt).scale.set(1, 1, 0.95);
-    add(sh, cyl(0.06, 0.05, 0.16), shirt, 0, -0.07, 0).scale.set(1, 1, 0.95);
-    add(sh, cyl(0.045, 0.039, 0.3, 12), skin, 0, -0.19, 0);
-    const el = grp(sh, 0, -0.33, 0);
-    add(el, ball(0.04, 10), skin);
-    add(el, cyl(0.038, 0.032, 0.26, 12), skin, 0, -0.14, 0);
-    const hand = grp(el, 0, -0.29, 0);
-    add(hand, ball(0.045), skin).scale.set(1, 1.15, 0.65);
-    return { sh, el, hand };
-  };
-
-  // Mira hacia +z, así que su derecha es -x
-  const rLeg = leg(-1), lLeg = leg(1), rArm = arm(-1), lArm = arm(1);
-  rArm.hand.add(makeRacket(look.racket ?? 0xd4ff3f));
-
+  const v = makeCharacter(look, gear);
   if (gear.ring) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.56, 48), new THREE.MeshBasicMaterial({ color: 0xd4ff3f, transparent: true, opacity: 0.9, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.012;
-    root.add(ring);
+    v.root.add(ring);
   }
-
-  const joints = { spine, rSh: rArm.sh, rEl: rArm.el, rHand: rArm.hand, lSh: lArm.sh, lEl: lArm.el, rHip: rLeg.hip, rKnee: rLeg.knee, lHip: lLeg.hip, lKnee: lLeg.knee };
-  return { root, hips, head, joints, rFoot: rLeg.foot, lFoot: lLeg.foot, phase: Math.random() * 6 };
+  return { ...v, phase: Math.random(), hipsRest: v.hips.position.clone() };
 }
 
 export function disposePlayer(v) {
   v.root.removeFromParent();
   v.root.traverse(o => {
     o.geometry?.dispose();
+    o.skeleton?.dispose();
     for (const m of [].concat(o.material ?? [])) { m.map?.dispose(); m.dispose(); }
   });
 }
@@ -126,80 +36,173 @@ export function posePortrait(v) {
   v.hips.position.y = 0.97;
 }
 
-// Posición de espera: rodillas flexionadas y la pala adelante
-const BASE = {
-  spine: [0.25, 0, 0], rSh: [-0.7, 0, -0.25], rEl: [-1.0, 0, 0], rHand: [-0.6, 0, 0], lSh: [-0.6, 0, 0.3], lEl: [-1.1, 0, 0],
-  rHip: [-0.3, 0, -0.16], rKnee: [0.6, 0, 0], lHip: [-0.3, 0, 0.16], lKnee: [0.6, 0, 0],
-};
+const ANKLE = HIPS_Y + HIP[1] - THIGH - SHIN;   // altura del tobillo con el pie apoyado
+const SWEET = 0.355;                            // de la mano al centro de la pala
+const vec = new THREE.Vector3(), quat = new THREE.Quaternion(), quat2 = new THREE.Quaternion(), euler = new THREE.Euler();
+const clamp = THREE.MathUtils.clamp;
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
-// Cada golpe en tres momentos: preparación, impacto y terminación
-const SWINGS = {
-  derecha: [
-    { spine: [0.2, -0.9, 0], rSh: [0.4, 0, -1.2], rEl: [-0.3, 0, 0], rHand: [0.2, 0, -0.4], lSh: [-1.1, 0, 0.3] },
-    { spine: [0.2, 0, 0], rSh: [-0.6, 0, -1.25], rEl: [-0.2, 0, 0], rHand: [-0.2, 0, 0] },
-    { spine: [0.25, 0.7, 0], rSh: [-1.5, 0, -0.4], rEl: [-1.2, 0, 0], rHand: [-0.5, 0, 0] },
-  ],
-  reves: [
-    { spine: [0.2, 0.9, 0], rSh: [-0.4, 0, 1.0], rEl: [-1.2, 0, 0], rHand: [0, 0, 0.3], lSh: [-0.9, 0, -0.2] },
-    { spine: [0.2, 0, 0], rSh: [-1.0, 0, 0.5], rEl: [-0.2, 0, 0], rHand: [0, 0, 0] },
-    { spine: [0.25, -0.6, 0], rSh: [-1.3, 0, -0.5], rEl: [-0.3, 0, 0], rHand: [-0.3, 0, 0] },
-  ],
-  remate: [
-    { spine: [-0.15, -0.4, 0], rSh: [-2.7, 0, -0.3], rEl: [-1.7, 0, 0], rHand: [0, 0, 0], lSh: [-2.6, 0, 0.2], lEl: [-0.2, 0, 0] },
-    { spine: [0.1, 0, 0], rSh: [-3.0, 0, -0.2], rEl: [-0.1, 0, 0], rHand: [-0.3, 0, 0], lSh: [-1.2, 0, 0.3] },
-    { spine: [0.5, 0.3, 0], rSh: [-0.8, 0, 0.3], rEl: [-0.3, 0, 0], rHand: [-0.4, 0, 0] },
-  ],
-  globo: [
-    { spine: [0.2, -0.6, 0], rSh: [0.6, 0, -0.7], rEl: [-0.2, 0, 0], rHand: [0.3, 0, 0] },
-    { spine: [0.1, 0, 0], rSh: [-0.4, 0, -0.6], rEl: [-0.2, 0, 0], rHand: [-0.4, 0, 0] },
-    { spine: [-0.1, 0.3, 0], rSh: [-2.3, 0, -0.4], rEl: [-0.6, 0, 0], rHand: [-0.4, 0, 0] },
-  ],
-  dejada: [
-    { spine: [0.3, -0.4, 0], rSh: [-0.3, 0, -1.0], rEl: [-1.4, 0, 0], rHand: [0.3, 0, 0] },
-    { spine: [0.3, 0, 0], rSh: [-0.9, 0, -0.9], rEl: [-0.8, 0, 0], rHand: [0, 0, 0] },
-    { spine: [0.3, 0.2, 0], rSh: [-1.1, 0, -0.6], rEl: [-0.9, 0, 0], rHand: [-0.2, 0, 0] },
-  ],
-  saque: [
-    { spine: [0.3, -0.3, 0], rSh: [0.8, 0, -0.5], rEl: [-0.2, 0, 0], rHand: [0.2, 0, 0] },
-    { spine: [0.25, 0, 0], rSh: [-0.3, 0, -0.5], rEl: [-0.2, 0, 0], rHand: [-0.2, 0, 0] },
-    { spine: [0.2, 0.3, 0], rSh: [-1.6, 0, -0.3], rEl: [-0.5, 0, 0], rHand: [-0.3, 0, 0] },
-  ],
-};
+// Dobla la pierna (dos tramos, a y b) para que el tobillo llegue a `to`, medido desde la cadera.
+// Devuelve los giros x, z de la cadera y el de la rodilla.
+function bendLeg(to, a, b) {
+  const d = clamp(to.length(), Math.abs(a - b) + 0.02, (a + b) * 0.995);
+  const mid = Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1));
+  const down = a + b * Math.cos(mid), back = -b * Math.sin(mid), k = d / Math.max(1e-6, to.length());
+  const z = Math.asin(clamp(to.x * k / down, -1, 1));
+  const x = wrap(Math.atan2(to.z, to.y) - Math.atan2(back, -down * Math.cos(z)));
+  return { x, z, mid };
+}
 
-const JOINTS = Object.keys(BASE);
-const mix = (a, b, k) => {
-  const out = {};
-  for (const j of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const va = a[j] ?? BASE[j], vb = b[j] ?? BASE[j];
-    out[j] = va.map((v, i) => v + (vb[i] - v) * k);
-  }
-  return out;
-};
-const angleLerp = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+// Lleva la punta del brazo a `to`, medido desde el hombro, con el codo hacia abajo y afuera.
+// weight: 0 deja la pose como está, 1 llega justo. b: del codo a la punta (mano o centro de la pala)
+const up = new THREE.Vector3(), dir = new THREE.Vector3(), pole = new THREE.Vector3(), side = new THREE.Vector3(), basis = new THREE.Matrix4(), bent = new THREE.Quaternion();
+function aimArm(shoulder, elbow, to, b, s, weight) {
+  const a = UPPER, d = clamp(to.length(), Math.abs(a - b) + 0.02, (a + b) * 0.995);
+  const bend = Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1));
+  const lift = Math.acos(clamp((d * d + a * a - b * b) / (2 * a * d), -1, 1));
+  dir.copy(to).normalize();
+  pole.set(s * 0.45, -1, -0.5);
+  pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+  up.copy(dir).multiplyScalar(-Math.cos(lift)).addScaledVector(pole, -Math.sin(lift));          // eje del brazo, de codo a hombro
+  dir.addScaledVector(up, -dir.dot(up)).normalize();                                             // hacia dónde dobla el antebrazo
+  side.crossVectors(up, dir);
+  shoulder.quaternion.slerp(bent.setFromRotationMatrix(basis.makeBasis(side, up, dir)), weight);
+  elbow.quaternion.slerp(bent.setFromEuler(euler.set(-bend, 0, 0)), weight);
+}
 
-// v: lo que devuelve makePlayer; p: el jugador en game.js
-export function animatePlayer(v, p, dt) {
+// v: lo que devuelve makePlayer; p: el jugador en game.js; game: el partido (sin él, se queda en guardia)
+export function animatePlayer(v, p, dt, game) {
+  const snap = !v.pose || dt === 0, scale = v.root.scale.x;
+  const ease = rate => (snap ? 1 : 1 - Math.exp(-dt * rate));
+
+  // ---- Qué está haciendo ----
+  // t: segundos respecto del impacto. Antes sale de la preparación; después, del golpe.
+  const { swing, prep } = p, struck = swing?.at;
+  const serving = game?.state === 'serve' && game.server === p;
+  const act = struck ? { kind: swing.kind, side: swing.side, t: swing.t - 0.15, at: struck }
+    : prep ? { kind: prep.kind, side: prep.side, t: -prep.t, at: prep }
+      : serving ? { kind: 'saque', side: 'derecha', t: -1, at: null }
+        : swing ? { kind: swing.kind, side: swing.side, t: swing.t - 0.15, at: null } : null;   // golpe al aire
+  const busy = !act ? 0 : serving ? 1 : act.t < 0 ? smooth(-0.62, -0.3, act.t) : 1 - smooth(0.32, 0.6, act.t);
+  const over = game && (game.state === 'point' || game.state === 'match') && game.last?.winner >= 0;
+  const since = over ? (game.state === 'match' ? v.since = (v.since ?? 0) + dt : v.since = game.timer) : (v.since = 0);
+  const react = over && since > 0.25 && !struck ? reaction({
+    won: game.last.winner === p.team, big: Boolean(game.last.info?.game) || game.state === 'match',
+    own: v.festejo, seed: p.id + (game.last.info?.game ? 0 : game.pointNo), t: since - 0.25,
+  }) : null;
+
+  // ---- Hacia dónde mira ----
+  // Corriendo gira el cuerpo hacia donde va, y con el torso sigue mirando la pelota
+  const speed = Math.hypot(p.vx, p.vz), run = clamp01(speed / 4);
+  const off = speed > 0.3 ? wrap(Math.atan2(p.vx, p.vz) - p.yaw) : 0;
+  let turn = off * smooth(1.6, 3.4, speed) * (Math.abs(off) > 2.3 ? 0.3 : 0.7) * (1 - busy * 0.75);
+  if (react) turn = wrap((game.last.info?.game || game.state === 'match' ? Math.PI : Math.atan2(-p.x, 0.6)) - p.yaw) * (p.team === 0 ? 1 : 0.4);   // festeja para la cámara
+  v.turn = (v.turn ?? 0) + wrap(turn - (v.turn ?? 0)) * ease(react ? 6 : 10);
+  v.yaw = snap ? p.yaw : v.yaw + wrap(p.yaw - v.yaw) * ease(12);
+  const yaw = v.yaw + v.turn;
   v.root.position.set(p.x, 0, p.z);
-  v.root.rotation.y = angleLerp(v.root.rotation.y, p.yaw, Math.min(1, dt * 12));
+  v.root.rotation.y = yaw;
+  const local = (x, z) => [(x * Math.cos(yaw) - z * Math.sin(yaw)) / scale, (x * Math.sin(yaw) + z * Math.cos(yaw)) / scale];
 
-  const speed = Math.hypot(p.vx, p.vz), run = Math.min(1, speed / 4);
-  v.phase += dt * (4 + speed * 2.2);
-  const s = Math.sin(v.phase);
-  const pose = Object.fromEntries(JOINTS.map(j => [j, BASE[j].slice()]));
-  pose.rHip[0] += s * 0.7 * run; pose.lHip[0] -= s * 0.7 * run;
-  pose.rKnee[0] += Math.max(0, -s) * 0.9 * run; pose.lKnee[0] += Math.max(0, s) * 0.9 * run;
-  pose.lSh[0] += s * 0.6 * run;
+  // ---- Pose del torso y los brazos ----
+  let goal = mix(READY, READY, 0);
+  const arms = Math.sin(v.phase * Math.PI * 2) * run;
+  goal.spine[0] += 0.08 * run;
+  goal.rSh[0] += arms * 0.35; goal.lSh[0] -= arms * 0.75; goal.lEl[0] -= 0.25 * run;
+  if (react) goal = mix(goal, react.pose, 1);
+  if (act) goal = mix(goal, swingPose(act.kind, act.side, act.t, act.kind === 'golpe' && Math.abs(p.z) < 5), busy);
+  if (!react) goal.spine[1] -= clamp(v.turn, -1.1, 1.1) * 0.6;
+  // Si se sabe dónde está la pelota, el brazo va de la preparación a la pelota y de ahí a la terminación
+  if (act?.at) {
+    const stage = swingPose(act.kind, act.side, act.t < 0 ? -1 : 1, act.kind === 'golpe' && Math.abs(p.z) < 5);
+    for (const j of ['rSh', 'rEl', 'rHand']) goal[j] = goal[j].map((_, i) => READY[j][i] + (stage[j][i] - READY[j][i]) * busy);
+  }
+  v.pose ??= goal;
+  const quick = ease(act && act.t > -BACKSWING && act.t < 0.25 ? 38 : react ? 14 : 13);
+  for (const j of JOINTS) for (let i = 0; i < 3; i++) v.pose[j][i] += (goal[j][i] - v.pose[j][i]) * quick;
 
-  if (p.swing) {
-    const keys = SWINGS[p.swing.kind === 'golpe' ? p.swing.side : p.swing.kind] ?? SWINGS.derecha;
-    const t = p.swing.t;
-    const target = t < 0.15 ? mix(keys[0], keys[1], t / 0.15) : mix(keys[1], keys[2], Math.min(1, (t - 0.15) / 0.25));
-    const w = t < 0.05 ? t / 0.05 : t > 0.42 ? Math.max(0, (0.5 - t) / 0.08) : 1;
-    for (const j in target) pose[j] = pose[j].map((a, i) => a + (target[j][i] - a) * w);
+  // ---- Cadera ----
+  // Se agacha para las bajas, se estira hacia las lejanas y salta para los remates altos
+  let crouch = 0.075 + 0.03 * run, jump = 0, lungeX = 0, lungeZ = 0;
+  const near = act?.at ? smooth(-0.3, -0.02, act.t) * (1 - smooth(0.12, 0.45, act.t)) : 0;
+  if (act?.at) {
+    const [bx, bz] = local(act.at.x - p.x, act.at.z - p.z), h = act.at.y / scale;
+    const far = Math.hypot(bx, bz), go = clamp(far - 0.62, 0, 0.42) * near;
+    lungeX = bx / (far || 1) * go; lungeZ = bz / (far || 1) * go;
+    crouch = Math.min(0.27, crouch + clamp((0.95 - h) * 0.3, 0, 0.2) * near + go * 0.2);
+    const top = clamp(h - 2.05, 0, 0.85), air = 1 - (act.t / (0.18 + 0.22 * top)) ** 2;
+    if (air > 0 && h > 2.05) jump = top * air;
+  }
+  if (react) { crouch = react.crouch ?? 0.04; jump = react.jump ?? 0; }
+  // Saltito de espera, justo cuando le pega el rival
+  const clock = game?.state === 'rally' && game.ref.hitter !== p.team ? game.hitClock : 1;
+  if (clock < 0.3 && !busy) jump += 0.07 * Math.sin(Math.PI * clock / 0.3);
+  const bob = run > 0.1 ? 0.025 * run * Math.cos(v.phase * Math.PI * 4) : react ? 0 : 0.008 * Math.sin(v.phase * Math.PI * 2);
+  v.crouch = snap ? crouch : v.crouch + (crouch - v.crouch) * ease(16);
+  v.lx = snap ? lungeX : (v.lx ?? 0) + (lungeX - (v.lx ?? 0)) * ease(22);
+  v.lz = snap ? lungeZ : (v.lz ?? 0) + (lungeZ - (v.lz ?? 0)) * ease(22);
+  const { hips, joints: J } = v, sp = v.pose.spine;
+  hips.position.set(v.hipsRest.x + v.lx + (react?.sway ?? 0), HIPS_Y - v.crouch + jump + bob, v.hipsRest.z + v.lz - 0.05);
+  hips.rotation.set(0, sp[1] * 0.35, (react?.sway ?? 0) * 0.8);
+  J.spine.rotation.set(sp[0], sp[1] * 0.65, sp[2] - clamp(v.lx, -0.3, 0.3) * 0.5);
+
+  // ---- Piernas ----
+  const pace = react?.step ? 2.4 : speed > 0.25 ? 1.3 + 0.36 * speed : 0.7;   // zancadas por segundo
+  v.phase += dt * pace;
+  const duty = 0.62 - 0.2 * run, [vx, vz] = local(p.vx, p.vz);
+  const length = speed > 0.25 ? duty / pace / 2 : 0, moving = Math.max(smooth(0.2, 1, speed), react?.step ?? 0);
+  const stance = act ? busy * (1 - run * 0.8) : 0;
+  const forward = act?.side === 'reves' ? -1 : 1;   // de derecha va adelante el pie izquierdo; de revés, el derecho
+  quat.setFromEuler(hips.rotation).invert();
+  for (const s of [-1, 1]) {
+    const [go, up] = footstep(v.phase + (s < 0 ? 0 : 0.5), duty);
+    const wide = 0.21 - 0.09 * run * Math.abs(Math.cos(v.turn - off)) + 0.05 * stance;
+    const lead = s * Math.sign(v.lx * s + 1e-9) > 0 && v.lx * s > 0 ? 1.25 : 0.1;   // el pie del lado de la pelota da el paso
+    vec.set(
+      s * wide + clamp(vx * length * go, -0.4, 0.4) + v.lx * lead,
+      ANKLE + (0.05 + 0.17 * run) * up * moving + jump * 0.92,
+      clamp(vz * length * go, -0.5, 0.5) + s * forward * 0.17 * stance + v.lz * (s * forward > 0 ? 1.2 : 0.1) - 0.02,
+    );
+    vec.sub(hips.position).applyQuaternion(quat);
+    vec.x -= HIP[0] * s; vec.y -= HIP[1];
+    const leg = bendLeg(vec, THIGH, SHIN), k = s < 0 ? 'r' : 'l';
+    J[k + 'Hip'].rotation.set(leg.x, 0, leg.z);
+    J[k + 'Knee'].rotation.set(leg.mid, 0, 0);
+    // El pie queda paralelo al piso; en el aire apunta un poco hacia abajo
+    quat2.copy(hips.quaternion).multiply(J[k + 'Hip'].quaternion).multiply(J[k + 'Knee'].quaternion).invert();
+    v[k + 'Foot'].quaternion.copy(quat2).multiply(quat2.setFromEuler(euler.set(0.5 * up * moving * run + (jump > 0.08 ? 0.45 : 0), s * 0.25 * (1 - run), 0)));
   }
 
-  for (const j of JOINTS) v.joints[j].rotation.set(pose[j][0], pose[j][1], pose[j][2]);
-  v.hips.position.y = 0.95 - 0.03 * run + Math.abs(s) * 0.04 * run;
-  v.rFoot.rotation.x = -(pose.rHip[0] + pose.rKnee[0]);
-  v.lFoot.rotation.x = -(pose.lHip[0] + pose.lKnee[0]);
+  // ---- Cabeza y brazos ----
+  for (const j of ['neck', 'rSh', 'rEl', 'rHand', 'lSh', 'lEl']) J[j].rotation.set(...v.pose[j]);
+  v.root.updateMatrixWorld(true);
+  const { ball } = game ?? {};
+  if (ball && !react) {   // sigue la pelota con la mirada
+    J.spine.worldToLocal(vec.set(ball.x, ball.y, ball.z)).sub(J.neck.position);
+    const lookY = clamp(Math.atan2(vec.x, Math.max(0.05, vec.z)), -1, 1), lookX = clamp(-Math.atan2(vec.y - 0.1, Math.hypot(vec.x, vec.z)), -0.7, 0.45);
+    v.look ??= [0, 0];
+    v.look[0] += (lookX - v.look[0]) * ease(12); v.look[1] += (lookY - v.look[1]) * ease(12);
+    J.neck.rotation.set(v.look[0], v.look[1], 0);
+    v.pose.neck = [...v.look, 0];   // así pasa al festejo sin un tirón
+  } else {
+    v.look = v.pose.neck.slice(0, 2);
+  }
+
+  // En el impacto, la pala está donde está la pelota
+  const meet = act?.at && busy ? (act.t < 0 ? clamp01(1 + act.t / BACKSWING) ** 2 : 1 - smooth(0.01, 0.2, act.t)) : 0;
+  if (meet > 0) {
+    J.spine.worldToLocal(vec.set(act.at.x, act.at.y, act.at.z)).sub(J.rSh.position);
+    aimArm(J.rSh, J.rEl, vec, FORE + SWEET, -1, meet);
+    J.rHand.quaternion.slerp(bent.identity(), meet);
+  }
+  // La mano izquierda: en espera y al armar el revés sostiene la pala; al sacar, la pelota
+  const hold = react ? 0 : serving ? 1 : act ? Math.max(1 - busy, act.side === 'reves' && act.kind === 'golpe' ? 1 - smooth(-0.2, -0.08, act.t) : 0) : 1;
+  v.hold = snap ? hold : v.hold + (hold - v.hold) * ease(14);
+  const w = v.hold * (1 - 0.8 * run * (serving ? 0 : 1));
+  if (w > 0.02) {
+    J.rSh.updateMatrixWorld(true);
+    if (serving) vec.set(ball.x, ball.y - 0.05, ball.z); else J.rHand.localToWorld(vec.set(0, -0.2, 0));
+    J.spine.worldToLocal(vec).sub(J.lSh.position);
+    aimArm(J.lSh, J.lEl, vec, FORE + 0.06, 1, w);
+  }
 }

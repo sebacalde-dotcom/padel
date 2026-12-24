@@ -146,4 +146,12 @@ h1.small { font-size: calc(8 * var(--u)); }
 .mini figcaption { font-size: calc(2.8 * var(--u)); }
 .mini.me { border-color: var(--lime); box-shadow: 0 0 calc(3 * var(--u)) rgba(212, 255, 63, .45); }
 .versus { font-size: calc(9 * var(--u)); font-weight: 800; font-style: italic; color: var(--lime); }
+
+/* Características: velocidad, potencia y precisión */
+.player b, .mini figcaption { padding: calc(.6 * var(--u)) 0 calc(.3 * var(--u)); }
+.stats { display: grid; gap: calc(.35 * var(--u)); padding: 0 calc(.9 * var(--u)) calc(.9 * var(--u)); background: rgba(8, 12, 26, .85); }
+.stat { display: flex; align-items: center; gap: calc(.35 * var(--u)); }
+.stat em { flex: none; width: calc(4.6 * var(--u)); font-size: calc(1.9 * var(--u)); font-style: normal; font-weight: 700; letter-spacing: .06em; opacity: .6; text-align: left; }
+.stat i { flex: 1; height: calc(.8 * var(--u)); border-radius: calc(.4 * var(--u)); background: rgba(255, 255, 255, .16); }
+.stat i.on { background: var(--lime); }
 .actions { display: flex; align-items: center; gap: calc(2 * var(--u)); }
