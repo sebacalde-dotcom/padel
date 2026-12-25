@@ -33,7 +33,7 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
   - `src/view/moves.js` tiene las poses (golpes, festejos y lamentos) y `src/view/players.js` las anima: los pies se apoyan en el piso y la pala va a buscar la pelota. `game.js` avisa con `p.prep` cuándo y dónde le va a pegar cada uno. Los festejos se ven en `maqueta/personaje.html?vista=festejos`.
   - Derecha, revés, las dos voleas y el remate usan además golpes grabados de un tenista real: `movimientos/*.json` (CC BY-SA 3.0, ver `movimientos/LICENCIA.md`; el crédito está en la pantalla de elegir jugador). `src/view/clips.js` los carga y los mezcla desde la guardia; si uno no carga, ese golpe sigue con las poses de `moves.js`. Globo, dejada, saque, festejos y lamentos son siempre de `moves.js`. Los archivos se recortan de la grabación con `tools/animaciones/recortar.mjs`.
   - `maqueta/golpe-grabado.html` compara cada golpe sin lo grabado y con lo grabado (`?golpe=reves&pelota=lejos&t=0&ver=costado`).
-  - `src/view/camera.js`, la cámara.
+  - `src/view/camera.js`, las cámaras: Principal, Cerca y TV (botón o tecla C; los números de cada una están arriba del archivo). `?camara=principal|cerca|tv` fija una, para capturas.
   - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y luces.
   - `retratos/` tiene las imágenes de las tarjetas. Se hacen con `src/view/portraits.js`, que sólo corre en `maqueta/retratos.html`.
   - `src/menu.js` maneja las pantallas de elegir jugador y del sorteo del compañero y los rivales, que giran como un tragamonedas.

@@ -7,9 +7,11 @@ export class Input {
     this.stick = { x: 0, y: 0 };
     this.shot = null;
     this.onPause = null;
+    this.onCamera = null;
 
     addEventListener('keydown', e => {
       if (e.code === 'Escape' || e.code === 'KeyP') { this.onPause?.(); return; }
+      if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) { if (!e.repeat) this.onCamera?.(); return; }
       this.keys.add(e.code);
       if (SHOT_KEYS[e.code]) { e.preventDefault(); if (!e.repeat) this.shot = SHOT_KEYS[e.code]; }
       if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -25,6 +27,8 @@ export class Input {
         setTimeout(() => btn.classList.remove('on'), 160);
       });
     }
+    // Que un clic no le deje el foco al botón de cámara: si no, la barra espaciadora la cambiaría
+    document.getElementById('camBtn').addEventListener('mousedown', e => e.preventDefault());
     this.joystick(document.getElementById('stickZone'), document.getElementById('stick'), document.getElementById('knob'));
   }
 

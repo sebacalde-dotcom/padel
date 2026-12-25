@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Game } from './game.js';
-import { GameCamera } from './view/camera.js';
+import { GameCamera, CAMERAS } from './view/camera.js';
 import { predict, sideOf } from './physics.js';
 import { buildCourt } from './view/court.js';
 import { loadModels } from './view/model.js';
@@ -71,11 +71,26 @@ function setLineup(players) {
 const ballView = new BallView(scene);
 let intro = null;   // la cinemática de entrada, mientras dura
 
-const view = new GameCamera();
+// La cámara elegida se recuerda. ?camara=principal|cerca|tv la fija (para capturas)
+const validCamera = id => (Object.hasOwn(CAMERAS, id) ? id : null);
+const forced = validCamera(params.get('camara'));
+function savedCamera() {
+  try { return validCamera(localStorage.getItem('camara')); } catch { return null; }
+}
+const view = new GameCamera(forced ?? savedCamera() ?? 'principal');
 const camera = view.three;
 const input = new Input();
 const hud = new Hud();
 const sound = new Sound();
+hud.camera(CAMERAS[view.mode].name);
+
+function nextCamera() {
+  const ids = Object.keys(CAMERAS), id = ids[(ids.indexOf(view.mode) + 1) % ids.length];
+  view.setMode(id);
+  hud.camera(CAMERAS[id].name, true);
+  if (forced) return;
+  try { localStorage.setItem('camara', id); } catch { /* sin almacenamiento: no se recuerda */ }
+}
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -108,7 +123,10 @@ function handleEvents() {
         break;
       }
       case 'floor': sound.play('floor'); ballView.hideMarker(); break;
-      case 'wall': sound.play(e.glass ? 'glass' : 'mesh'); break;
+      case 'wall':
+        sound.play(e.glass ? 'glass' : 'mesh');
+        if (e.glass && e.side === 0 && (e.kind === 'back' || game.ball.z < -6)) court.hitNear();
+        break;
       case 'net': sound.play('net'); break;
       case 'fault': hud.message('Falta', e.reason); break;
       case 'serve-ready':
@@ -139,7 +157,7 @@ function draw(dt) {
   ballView.update(game.ball, views.length > 0 && (game.ball.active || game.state === 'serve'), dt);
   const me = game.human;
   if (!paused) view.update(game, dt);
-  court.nearWall(view.amount.value);
+  court.nearWall(view.amount.value, paused ? 0 : dt);
   stadium.update(dt);
   if (intro) playIntro(dt);
   renderer.render(scene, intro?.camera ?? camera);
@@ -234,6 +252,8 @@ hud.on('againBtn', start);
 hud.on('menuBtn', () => { running = false; hud.show('select'); });
 hud.on('pauseBtn', () => (paused ? resume() : pause()));
 input.onPause = () => (paused ? resume() : pause());
+hud.on('camBtn', nextCamera);
+input.onCamera = () => { if (!paused) nextCamera(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 // ?equipo=fer,tincho,jochi,gato fija las parejas (vos, compañero, rivales); si no, se sortean

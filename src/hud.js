@@ -43,6 +43,16 @@ export class Hud {
     $('hint').hidden = !text;
   }
 
+  // El botón dice qué cámara está puesta; al cambiar, además, un aviso corto
+  camera(name, announce = false) {
+    $('camBtn').setAttribute('aria-label', `Cámara: ${name}. Cambiar de cámara`);
+    if (!announce) return;
+    $('camName').textContent = `Cámara: ${name}`;
+    $('camName').classList.add('show');
+    clearTimeout(this.camTimer);
+    this.camTimer = setTimeout(() => $('camName').classList.remove('show'), 1300);
+  }
+
   tag(x, y, show) {
     $('tag').hidden = !show;
     $('tag').style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;

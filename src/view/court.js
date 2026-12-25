@@ -6,7 +6,7 @@ import { HALF_W, HALF_L, SERVICE_Z, FENCE, netHeight } from '../physics.js';
 export function buildCourt(scene, renderer) {
   const enclosure = walls();
   scene.add(floor(renderer), net(), enclosure.group);
-  return { nearWall: enclosure.nearWall };
+  return { nearWall: enclosure.nearWall, hitNear: enclosure.hitNear };
 }
 
 function floor(renderer) {
@@ -74,8 +74,8 @@ function net() {
 }
 
 // Fondos: 3 m de vidrio + 1 m de malla. Laterales: vidrio de 3 m y de 2 m, y alambrado de 2,5 m en el centro.
-// El fondo cercano a la cámara va casi invisible para que no tape a tu jugador,
-// y aparece cuando la pelota va a rebotar ahí (nearWall, de 0 a 1).
+// Lo cercano a la cámara (tu fondo y tus laterales hasta 6 m de la red) va casi invisible para que no tape
+// a tu jugador: brilla un momento cuando le pega la pelota (hitNear) y se ve cuando la cámara gira para mostrar el rebote (nearWall, de 0 a 1).
 function walls() {
   const group = new THREE.Group();
   const T = 0.012;
@@ -97,7 +97,9 @@ function walls() {
     color: 0xe3faff, alphaMap: streaks, transparent: true, opacity, roughness: 0.04, metalness: 0,
     clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.2, side: THREE.DoubleSide, depthWrite: false,
   });
-  const glassFar = glassMat(0.5), glassNear = glassMat(0.3);
+  const glassFar = glassMat(0.5);
+  // El cercano es un tinte liso: sin reflejos ni vetas, y más barato de dibujar
+  const glassNear = new THREE.MeshBasicMaterial({ color: 0xbff7ec, transparent: true, opacity: 0, depthWrite: false });
   const edgeFar = new THREE.LineBasicMaterial({ color: 0xbff7ec, transparent: true, opacity: 1 });
   const edgeNear = new THREE.LineBasicMaterial({ color: 0xa6f0e2, transparent: true, opacity: 0.35 });
 
@@ -113,6 +115,9 @@ function walls() {
   const meshNear = meshFar.clone(); meshNear.opacity = 0.22;
   const steel = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.45, metalness: 0.7 });
 
+  const steelNear = steel.clone();
+  Object.assign(steelNear, { transparent: true, depthWrite: false });
+
   const place = (obj, x, y, z, ry) => { obj.position.set(x, y, z); obj.rotation.y = ry; group.add(obj); return obj; };
   const glass = (w, h, x, z, ry, near) => {
     const geo = new THREE.BoxGeometry(w - 0.016, h, T);
@@ -126,8 +131,8 @@ function walls() {
     if (near) return;
     for (const yy of y0 > 0 ? [y0, y0 + h] : [y0 + h]) place(new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.05), steel), x, yy, z, ry);
   };
-  const post = (x, z, y0, y1) => {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.07, y1 - y0, 0.07), steel);
+  const post = (x, z, y0, y1, near) => {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.07, y1 - y0, 0.07), near ? steelNear : steel);
     p.castShadow = true;
     place(p, x, (y0 + y1) / 2, z, 0);
   };
@@ -139,24 +144,27 @@ function walls() {
     mesh(10, 1, 0, 3, s * HALF_L, 0, near);
     if (!near) for (const x of [-3, -1, 1, 3]) post(x, s * (HALF_L + 0.05), 3, 4);
     for (const sx of [-1, 1]) {
-      glass(2, 3, sx * HALF_W, s * 9, RY, false);
-      glass(2, 2, sx * HALF_W, s * 7, RY, false);
-      mesh(2, 1, sx * HALF_W, 3, s * 9, RY, false);
-      mesh(2, FENCE - 2, sx * HALF_W, 2, s * 7, RY, false);
-      post(sx * (HALF_W + 0.05), s * (HALF_L + 0.05), 0, 4);
-      post(sx * (HALF_W + 0.05), s * 8, 0, 4);
-      post(sx * (HALF_W + 0.05), s * 6, 0, FENCE);
+      glass(2, 3, sx * HALF_W, s * 9, RY, near);
+      glass(2, 2, sx * HALF_W, s * 7, RY, near);
+      mesh(2, 1, sx * HALF_W, 3, s * 9, RY, near);
+      mesh(2, FENCE - 2, sx * HALF_W, 2, s * 7, RY, near);
+      post(sx * (HALF_W + 0.05), s * (HALF_L + 0.05), 0, 4, near);
+      post(sx * (HALF_W + 0.05), s * 8, 0, 4, near);
+      post(sx * (HALF_W + 0.05), s * 6, 0, FENCE, near);
     }
   }
   for (const sx of [-1, 1]) {
     mesh(12, FENCE, sx * HALF_W, 0, 0, RY, false);
     for (const z of [-4, -2, 0, 2, 4]) post(sx * (HALF_W + 0.05), z, 0, FENCE);
   }
-  const nearWall = k => {
-    glassNear.opacity = 0.08 + 0.42 * k;
-    edgeNear.opacity = 0.12 + 0.6 * k;
-    meshNear.opacity = 0.05 + 0.05 * k;
+  let flash = 0;
+  const nearWall = (k, dt = 0) => {
+    flash = Math.max(0, flash - dt * 2.5);
+    glassNear.opacity = 0.008 + 0.09 * k + 0.2 * flash;
+    edgeNear.opacity = 0.06 + 0.6 * k + 0.5 * flash;
+    meshNear.opacity = 0.04 + 0.06 * k;
+    steelNear.opacity = 0.2 + 0.75 * k;
   };
   nearWall(0);
-  return { group, nearWall };
+  return { group, nearWall, hitNear: () => { flash = 1; } };
 }

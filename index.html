@@ -28,6 +28,10 @@
   </div>
   <div class="chip panel" id="chip">SET 1</div>
   <button class="pause panel" id="pauseBtn" aria-label="Pausa"></button>
+  <button class="cam panel" id="camBtn" aria-label="Cambiar de cámara">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.5L9 4.5h6L16.5 7H20a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 19H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 7z"/><circle cx="12" cy="13" r="3.6"/></svg><kbd>C</kbd>
+  </button>
+  <div class="cam-name panel" id="camName" role="status"></div>
   <div class="msg" id="msg"><b id="msgTitle"></b><span id="msgSub"></span></div>
   <div class="hint" id="hint" hidden></div>
   <div class="tag" id="tag" hidden>VOS</div>
@@ -38,7 +42,7 @@
   <button class="btn panel b2" data-shot="remate"><span>REMATE<kbd>L</kbd></span></button>
   <button class="btn panel b3" data-shot="dejada"><span>DEJADA<kbd>I</kbd></span></button>
   <button class="btn main" data-shot="golpe"><span>GOLPE<kbd>J o espacio</kbd></span></button>
-  <p class="keys">Flechas o WASD: moverte · P: pausa</p>
+  <p class="keys">Flechas o WASD: moverte · P: pausa · C: cámara</p>
 </div>
 
 <section class="intro" id="introScreen" hidden>

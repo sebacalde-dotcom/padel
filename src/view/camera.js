@@ -1,16 +1,27 @@
-// Cámara del partido: va detrás de tu jugador, cerca y con ángulo abierto, y lo sigue.
-// Cuando la pelota te pasa y va a pegar en tu pared, gira de costado para que veas el rebote.
+// Cámaras del partido: van detrás de tu jugador (o alta, tipo tele) y se eligen con un botón o con C.
+// Cuando la pelota te pasa y va a pegar en tu pared, giran de costado para que veas el rebote.
 import * as THREE from 'three';
 import { predict } from '../physics.js';
 
 const rad = THREE.MathUtils.degToRad;
 const clamp = THREE.MathUtils.clamp;
-const FOV = 50;
-const PLAY = { back: 5.6, height: 2.9 };    // metros detrás del jugador y altura
-const WALL = { back: 6.2, height: 3.3 };
-const PITCH = rad(8);                    // cuánto mira hacia abajo
-const LIFT = rad(12);                     // cuánto puede levantar la vista para seguir un globo
-const MAX_TURN = rad(40);                 // giro cuando la pelota va a la pared
+const lerp = THREE.MathUtils.lerp;
+
+// Los números de cada cámara (metros y grados):
+//   fov: ángulo de la lente (menos = más zoom) · back y height: cuánto atrás de tu jugador y qué tan alta
+//   pitch: cuánto mira hacia abajo · followX y followZ: cuánto te sigue (de 0 a 1) · ease: demora en seguirte (s)
+//   lift: cuánto puede abrirse para arriba en un globo · away: cuánto se aleja además en un globo · turn: giro hacia tu pared (0: no gira)
+//   wall...: lo mismo, mientras muestra el rebote en tu pared
+export const CAMERAS = {
+  principal: { name: 'Principal', fov: 34, back: 8, height: 4, pitch: 14, followX: 0.8, followZ: 1, ease: 0.35, lift: 18, away: 0, turn: 40,
+    wallFov: 46, wallBack: 6.8, wallHeight: 3.6, wallPitch: 11 },
+  cerca: { name: 'Cerca', fov: 52, back: 4.3, height: 2.6, pitch: 10, followX: 1, followZ: 1, ease: 0.22, lift: 24, away: 3, turn: 40,
+    wallFov: 52, wallBack: 5.4, wallHeight: 3.1, wallPitch: 11 },
+  tv: { name: 'TV', fov: 30, back: 24, height: 11, pitch: 24, followX: 0.2, followZ: 0, ease: 0.8, lift: 16, away: 0, turn: 0,
+    wallFov: 30, wallBack: 24, wallHeight: 11, wallPitch: 24 },
+};
+const KEYS = Object.keys(CAMERAS.principal).filter(k => k !== 'name');
+const SWITCH = 0.5;                       // lo que tarda en pasar de una cámara a otra (s)
 const ANTICIPATE = 0.6;                   // empieza a girar estos segundos antes del rebote
 const GO = 0.3, BACK = 0.5;               // qué tan lento gira al ir y al volver (s)
 
@@ -28,55 +39,87 @@ class Smooth {
 }
 
 export class GameCamera {
-  constructor() {
-    this.three = new THREE.PerspectiveCamera(FOV, 1, 0.1, 200);
+  constructor(mode = 'principal') {
+    this.mode = mode;
+    this.now = { ...CAMERAS[mode] };   // los números en uso: al cambiar de cámara van de a poco a los de la nueva
+    this.from = this.now;
+    this.blend = 1;
+    this.widen = 1;                    // cuánto abre de más en pantallas angostas
+    this.fov = this.now.fov;           // el ángulo de este cuadro, sin contar la pantalla
+    this.up = 0;                       // lo que abrió de más para seguir un globo (grados)
+    this.three = new THREE.PerspectiveCamera(this.fov, 1, 0.1, 200);
     this.wall = false;                 // ¿está mostrando tu pared?
     this.turnTo = 0;
     this.amount = new Smooth(0);       // 0: cámara del punto · 1: cámara de la pared
     this.turn = new Smooth(0);
-    this.x = new Smooth(1.6);
+    this.x = new Smooth(2);            // dónde sigue a tu jugador
     this.z = new Smooth(-7);
     this.lift = new Smooth(0);
     this.stick = null;                 // dirección y giro con que empezaste a empujar el joystick
-    // Quien pidió menos movimiento en su dispositivo no tiene el giro
-    this.maxTurn = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : MAX_TURN;
+    // Quien pidió menos movimiento en su dispositivo no tiene el giro ni la transición entre cámaras
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    this.from = { ...this.now };
+    this.blend = this.calm ? 1 : 0;
+    this.wall = false;
+    this.stick = null;
   }
 
   resize(aspect) {
     this.three.aspect = aspect;
-    this.three.fov = Math.min(75, FOV * Math.max(1, 1.8 / aspect) ** 0.75);   // en pantallas angostas abre más
+    this.widen = Math.max(1, 1.8 / aspect) ** 0.75;   // en pantallas angostas abre más
+    this.zoom();
+  }
+
+  zoom() {
+    this.three.fov = Math.min(75, this.fov * this.widen) + this.up;
     this.three.updateProjectionMatrix();
   }
 
   update(game, dt) {
+    this.blend = Math.min(1, this.blend + dt / SWITCH);
+    const target = CAMERAS[this.mode], mix = THREE.MathUtils.smoothstep(this.blend, 0, 1), cfg = this.now;
+    for (const key of KEYS) cfg[key] = this.blend < 1 ? lerp(this.from[key], target[key], mix) : target[key];
+
     const me = game.human ?? game.players[0], { ball } = game;
     const incoming = game.state === 'rally' && game.ref.live && game.ref.hitter === 1;
-    if (!incoming) {
+    if (!incoming || !target.turn) {
       this.wall = false;
     } else if (!this.wall && ball.z < me.z) {
       // Sólo gira si la pelota ya te pasó y va a tu mitad: las del compañero no mueven la cámara
       const hit = predict(ball, ANTICIPATE).find(p => p.wall && p.z < -5);
       if (hit && hit.x * me.half > -0.5) {
         this.wall = true;
-        this.turnTo = -(Math.sign(me.x) || me.half) * this.maxTurn;   // se corre hacia el centro de la cancha
+        this.turnTo = -(Math.sign(me.x) || me.half);   // se corre hacia el centro de la cancha
       }
     }
 
     const time = this.wall ? GO : BACK;
     const k = this.amount.to(this.wall ? 1 : 0, time, dt);
-    const turn = this.turn.to(this.wall ? this.turnTo : 0, time, dt);
-    const x = this.x.to(me.x * 0.8, 0.35, dt), z = this.z.to(me.z, 0.35, dt);
-    const back = PLAY.back + (WALL.back - PLAY.back) * k;
-    const height = PLAY.height + (WALL.height - PLAY.height) * k;
+    const turn = this.turn.to(this.wall && !this.calm ? this.turnTo * rad(target.turn) : 0, time, dt);
+    const x = this.x.to(me.x, cfg.ease, dt) * cfg.followX, z = this.z.to(me.z, cfg.ease, dt) * cfg.followZ;
+    const back = lerp(cfg.back, cfg.wallBack, k), height = lerp(cfg.height, cfg.wallHeight, k);
+    const down = rad(lerp(cfg.pitch, cfg.wallPitch, k));
+    this.fov = lerp(cfg.fov, cfg.wallFov, k);
 
     const pos = this.three.position, fx = -Math.sin(turn), fz = Math.cos(turn);   // hacia dónde mira
     pos.set(x - fx * back, height, z - fz * back);
 
-    // Si la pelota va alta y adelante, levanta la vista para no perderla
+    // Si la pelota va alta, abre el ángulo hacia arriba para no perderla: el borde de abajo no se mueve,
+    // así tu jugador no se cae de la pantalla
     const ahead = (ball.x - pos.x) * fx + (ball.z - pos.z) * fz;
-    const top = rad(this.three.fov) / 2 - PITCH - rad(3);
+    const top = rad(Math.min(75, this.fov * this.widen)) / 2 - down - rad(3);
     const over = ball.active && ahead > 1 ? Math.atan2(ball.y - pos.y, ahead) - top : 0;
-    const pitch = PITCH - this.lift.to(clamp(over, 0, LIFT), 0.25, dt);
+    const lift = this.lift.to(clamp(over, 0, rad(cfg.lift)), 0.25, dt);
+    this.up = THREE.MathUtils.radToDeg(lift);
+    this.zoom();
+    const away = cfg.away * lift / rad(cfg.lift);   // las cámaras cercanas, además, toman distancia
+    pos.x -= fx * away;
+    pos.z -= fz * away;
+    const pitch = down - lift / 2;
     this.three.lookAt(pos.x + fx * Math.cos(pitch), pos.y - Math.sin(pitch), pos.z + fz * Math.cos(pitch));
   }
 

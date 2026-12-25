@@ -43,6 +43,23 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .pause::before { left: 33%; }
 .pause::after { right: 33%; }
 
+/* Botón de cámara, al lado del de pausa, y el aviso con el nombre al cambiar */
+.cam {
+  position: absolute; right: calc(13.5 * var(--u) + env(safe-area-inset-right)); top: calc(3.5 * var(--u));
+  width: calc(7 * var(--u)); height: calc(7 * var(--u)); border-radius: 50%; display: grid; place-items: center;
+}
+.cam svg { width: 62%; height: 62%; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linejoin: round; }
+.cam kbd {
+  position: absolute; top: calc(100% + .5 * var(--u)); left: 50%; transform: translateX(-50%); width: 1.7em;
+  border: 1px solid currentColor; border-radius: .35em; font: inherit; font-size: calc(2.1 * var(--u)); line-height: 1.1; text-align: center; opacity: .75;
+}
+.cam-name {
+  position: absolute; right: calc(4.5 * var(--u) + env(safe-area-inset-right)); top: calc(14.5 * var(--u)); white-space: nowrap;
+  padding: calc(.6 * var(--u)) calc(2.2 * var(--u)); border-radius: 999px; font-size: calc(2.8 * var(--u)); font-weight: 700;
+  opacity: 0; transition: opacity .2s;
+}
+.cam-name.show { opacity: 1; }
+
 .msg {
   position: absolute; left: 50%; top: 22%; transform: translate(-50%, -20px); opacity: 0; transition: opacity .2s, transform .2s;
   display: grid; justify-items: center; gap: calc(.4 * var(--u)); text-align: center;
@@ -82,15 +99,16 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 .btn { position: absolute; border-radius: 50%; display: grid; place-items: center; font-weight: 700; letter-spacing: .04em; transition: transform .08s; }
 .btn.on { transform: scale(.9); }
+/* Golpe abajo a la derecha y los otros tres en arco alrededor, lejos del borde para que llegue el pulgar */
 .btn.main {
-  right: calc(7 * var(--u) + env(safe-area-inset-right)); bottom: calc(6 * var(--u)); width: calc(17 * var(--u)); height: calc(17 * var(--u));
-  font-size: calc(3.6 * var(--u)); font-weight: 800; color: var(--ink);
+  right: calc(8 * var(--u) + env(safe-area-inset-right)); bottom: calc(8 * var(--u) + env(safe-area-inset-bottom)); width: calc(16 * var(--u)); height: calc(16 * var(--u));
+  font-size: calc(3.8 * var(--u)); font-weight: 800; color: var(--ink);
   background: radial-gradient(circle at 35% 30%, #eaff8a, var(--lime) 60%); border: 3px solid #fff; box-shadow: 0 0 calc(3.5 * var(--u)) rgba(212, 255, 63, .5);
 }
-.btn.b1, .btn.b2, .btn.b3 { width: calc(11 * var(--u)); height: calc(11 * var(--u)); font-size: calc(2.4 * var(--u)); }
-.btn.b1 { right: calc(26 * var(--u) + env(safe-area-inset-right)); bottom: calc(4.5 * var(--u)); }
-.btn.b2 { right: calc(23.5 * var(--u) + env(safe-area-inset-right)); bottom: calc(18.5 * var(--u)); }
-.btn.b3 { right: calc(9.5 * var(--u) + env(safe-area-inset-right)); bottom: calc(25.5 * var(--u)); }
+.btn.b1, .btn.b2, .btn.b3 { width: calc(13.5 * var(--u)); height: calc(13.5 * var(--u)); font-size: calc(3.1 * var(--u)); }
+.btn.b1 { right: calc(27.2 * var(--u) + env(safe-area-inset-right)); bottom: calc(7.6 * var(--u) + env(safe-area-inset-bottom)); }
+.btn.b2 { right: calc(22 * var(--u) + env(safe-area-inset-right)); bottom: calc(22 * var(--u) + env(safe-area-inset-bottom)); }
+.btn.b3 { right: calc(7.6 * var(--u) + env(safe-area-inset-right)); bottom: calc(27.2 * var(--u) + env(safe-area-inset-bottom)); }
 .keys { position: absolute; left: 50%; bottom: calc(1.5 * var(--u)); transform: translateX(-50%); white-space: nowrap; font-size: calc(2.1 * var(--u)); opacity: .55; }
 /* En la compu, cada golpe muestra su tecla */
 .btn kbd { display: block; margin: calc(.3 * var(--u)) auto 0; font: inherit; font-size: .82em; line-height: 1.1; opacity: .75; }
