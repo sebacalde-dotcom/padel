@@ -1,6 +1,6 @@
 // Modo sin conexión: guarda la app (y Three.js la primera vez que se baja).
 // Primero intenta la red, así se ven los cambios; si no hay conexión usa lo guardado.
-const CACHE = 'padel-v15';
+const CACHE = 'padel-v16';
 // Los modelos de modelos/ no van acá: pesan, y se guardan solos la primera vez que se usan
 const APP = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',

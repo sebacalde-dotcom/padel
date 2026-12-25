@@ -27,8 +27,8 @@ export class Input {
         setTimeout(() => btn.classList.remove('on'), 160);
       });
     }
-    // Que un clic no le deje el foco al botón de cámara: si no, la barra espaciadora la cambiaría
-    document.getElementById('camBtn').addEventListener('mousedown', e => e.preventDefault());
+    // Que un clic no les deje el foco a los botones de cámara y pausa: si no, Enter o espacio los apretarían
+    for (const id of ['camBtn', 'pauseBtn']) document.getElementById(id).addEventListener('mousedown', e => e.preventDefault());
     this.joystick(document.getElementById('stickZone'), document.getElementById('stick'), document.getElementById('knob'));
   }
 

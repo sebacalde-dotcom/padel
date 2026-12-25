@@ -34,9 +34,11 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
   - Derecha, revés, las dos voleas y el remate usan además golpes grabados de un tenista real: `movimientos/*.json` (CC BY-SA 3.0, ver `movimientos/LICENCIA.md`; el crédito está en la pantalla de elegir jugador). `src/view/clips.js` los carga y los mezcla desde la guardia; si uno no carga, ese golpe sigue con las poses de `moves.js`. Globo, dejada, saque, festejos y lamentos son siempre de `moves.js`. Los archivos se recortan de la grabación con `tools/animaciones/recortar.mjs`.
   - `maqueta/golpe-grabado.html` compara cada golpe sin lo grabado y con lo grabado (`?golpe=reves&pelota=lejos&t=0&ver=costado`).
   - `src/view/camera.js`, las cámaras: Principal, Cerca y TV (botón o tecla C; los números de cada una están arriba del archivo). `?camara=principal|cerca|tv` fija una, para capturas.
+  - En el celular (`pointer: coarse`) los botones de golpe van metidos hacia adentro. Para que no tapen a tu compañero, la imagen se corre a la izquierda (`SHIFT` en `main.js`) y Principal y Cerca siguen menos de costado y abren un poco más (`PHONE` en `camera.js`). Si igual un jugador o la pelota queda detrás de un botón, se trasluce (`Hud.cover`).
   - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y luces.
   - `retratos/` tiene las imágenes de las tarjetas. Se hacen con `src/view/portraits.js`, que sólo corre en `maqueta/retratos.html`.
   - `src/menu.js` maneja las pantallas de elegir jugador y del sorteo del compañero y los rivales, que giran como un tragamonedas.
+  - El teclado en las pantallas (elegir, sorteo, pausa y final) lo maneja `Hud.menuKey`: flechas o WASD mueven el foco, Enter o espacio eligen y Escape vuelve. Esas teclas no le llegan al juego.
   - `src/view/intro.js` es la cinemática de entrada: la pelota que pica al lado de la línea. `?intro=1.1` la congela en ese segundo, para capturas. No aparece con `?demo`, con `?elegir` ni si el dispositivo pide menos movimiento.
   - `src/errors.js` muestra un aviso simple si algo falla; el detalle técnico queda escondido en `<pre id="errors">`.
 - Las fotos de referencia de los amigos van en `fotos/`, que Git ignora, y nunca se suben porque el sitio es público. En el código sólo quedan rasgos.

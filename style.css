@@ -15,46 +15,50 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .hud button, .stick-zone { pointer-events: auto; }
 .panel { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 
+/* El tablero tiene su propia unidad, para agrandarlo entero (más en el celular) */
+.score { --s: calc(1.15 * var(--u)); }
+body.touch .score { --s: calc(1.38 * var(--u)); }
 .score {
   position: absolute; left: calc(4 * var(--u) + env(safe-area-inset-left)); top: calc(3.5 * var(--u));
-  display: grid; gap: calc(.6 * var(--u)); padding: calc(1.2 * var(--u)) calc(1.5 * var(--u)); border-radius: calc(2 * var(--u));
+  display: grid; gap: calc(.6 * var(--s)); padding: calc(1.2 * var(--s)) calc(1.5 * var(--s)); border-radius: calc(2 * var(--s));
 }
 .row {
-  display: grid; grid-template-columns: calc(1.4 * var(--u)) calc(24 * var(--u)) calc(4 * var(--u)) calc(6.5 * var(--u));
-  align-items: center; column-gap: var(--u); font-size: calc(3.2 * var(--u)); font-weight: 700; line-height: 1.25;
+  display: grid; grid-template-columns: calc(1.4 * var(--s)) calc(24 * var(--s)) calc(4 * var(--s)) calc(6.5 * var(--s));
+  align-items: center; column-gap: var(--s); font-size: calc(3.2 * var(--s)); font-weight: 700; line-height: 1.25;
 }
-.team { font-size: calc(2.8 * var(--u)); font-weight: 600; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team { font-size: calc(2.8 * var(--s)); font-weight: 600; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .games { text-align: center; }
-.pts { text-align: center; border-radius: var(--u); font-weight: 800; background: var(--lime); color: var(--ink); }
+.pts { text-align: center; border-radius: var(--s); font-weight: 800; background: var(--lime); color: var(--ink); }
 .row + .row .pts { background: #f1f4f8; }
-.dot { width: calc(1.3 * var(--u)); height: calc(1.3 * var(--u)); border-radius: 50%; background: var(--lime); box-shadow: 0 0 var(--u) var(--lime); }
+.dot { width: calc(1.3 * var(--s)); height: calc(1.3 * var(--s)); border-radius: 50%; background: var(--lime); box-shadow: 0 0 var(--s) var(--lime); }
 .dot.off { visibility: hidden; }
 
 .chip {
   position: absolute; top: calc(4 * var(--u)); left: 50%; transform: translateX(-50%); white-space: nowrap;
   padding: calc(.7 * var(--u)) calc(2.2 * var(--u)); border-radius: 999px; font-size: calc(2.5 * var(--u)); font-weight: 600; letter-spacing: .15em;
 }
-.chip.gold { background: #f5c542; color: var(--ink); border-color: #fff; }
-.pause {
-  position: absolute; right: calc(4.5 * var(--u) + env(safe-area-inset-right)); top: calc(3.5 * var(--u));
-  width: calc(7 * var(--u)); height: calc(7 * var(--u)); border-radius: 50%;
+.chip { background: #f5c542; color: var(--ink); border-color: #fff; }
+/* Pausa y cámara: --b es el lado de cada botón */
+.hud { --b: calc(8.5 * var(--u)); }
+body.touch .hud { --b: max(44px, calc(12 * var(--u))); }
+.pause, .cam {
+  position: absolute; top: calc(3.5 * var(--u)); width: var(--b); height: var(--b); border-radius: 50%;
+  background: rgba(8, 12, 26, .82); border: 2px solid rgba(255, 255, 255, .7);
 }
+.pause { right: calc(4.5 * var(--u) + env(safe-area-inset-right)); }
 .pause::before, .pause::after { content: ''; position: absolute; top: 32%; width: 13%; height: 36%; border-radius: 2px; background: #fff; }
 .pause::before { left: 33%; }
 .pause::after { right: 33%; }
 
 /* Botón de cámara, al lado del de pausa, y el aviso con el nombre al cambiar */
-.cam {
-  position: absolute; right: calc(13.5 * var(--u) + env(safe-area-inset-right)); top: calc(3.5 * var(--u));
-  width: calc(7 * var(--u)); height: calc(7 * var(--u)); border-radius: 50%; display: grid; place-items: center;
-}
-.cam svg { width: 62%; height: 62%; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linejoin: round; }
+.cam { right: calc(7.5 * var(--u) + var(--b) + env(safe-area-inset-right)); display: grid; place-items: center; }
+.cam svg { width: 68%; height: 68%; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linejoin: round; }
 .cam kbd {
   position: absolute; top: calc(100% + .5 * var(--u)); left: 50%; transform: translateX(-50%); width: 1.7em;
   border: 1px solid currentColor; border-radius: .35em; font: inherit; font-size: calc(2.1 * var(--u)); line-height: 1.1; text-align: center; opacity: .75;
 }
 .cam-name {
-  position: absolute; right: calc(4.5 * var(--u) + env(safe-area-inset-right)); top: calc(14.5 * var(--u)); white-space: nowrap;
+  position: absolute; right: calc(4.5 * var(--u) + env(safe-area-inset-right)); top: calc(8 * var(--u) + var(--b)); white-space: nowrap;
   padding: calc(.6 * var(--u)) calc(2.2 * var(--u)); border-radius: 999px; font-size: calc(2.8 * var(--u)); font-weight: 700;
   opacity: 0; transition: opacity .2s;
 }
@@ -97,7 +101,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   position: absolute; left: 50%; top: 50%; width: 44%; height: 44%; margin: -22% 0 0 -22%; border-radius: 50%;
   background: rgba(255, 255, 255, .3); border: 2px solid rgba(255, 255, 255, .65); box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
 }
-.btn { position: absolute; border-radius: 50%; display: grid; place-items: center; font-weight: 700; letter-spacing: .04em; transition: transform .08s; }
+.btn { position: absolute; border-radius: 50%; display: grid; place-items: center; font-weight: 700; letter-spacing: .04em; }
 .btn.on { transform: scale(.9); }
 /* Golpe abajo a la derecha y los otros tres en arco alrededor, lejos del borde para que llegue el pulgar */
 .btn.main {
@@ -109,13 +113,20 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .btn.b1 { right: calc(27.2 * var(--u) + env(safe-area-inset-right)); bottom: calc(7.6 * var(--u) + env(safe-area-inset-bottom)); }
 .btn.b2 { right: calc(22 * var(--u) + env(safe-area-inset-right)); bottom: calc(22 * var(--u) + env(safe-area-inset-bottom)); }
 .btn.b3 { right: calc(7.6 * var(--u) + env(safe-area-inset-right)); bottom: calc(27.2 * var(--u) + env(safe-area-inset-bottom)); }
+/* En el celular, los cuatro más lejos del borde y más juntos (golpe al medio de un arco de radio 17u) */
+body.touch .btn.main { right: calc(14 * var(--u) + env(safe-area-inset-right)); bottom: calc(12 * var(--u) + env(safe-area-inset-bottom)); }
+body.touch .btn.b1 { right: calc(32.1 * var(--u) + env(safe-area-inset-right)); bottom: calc(10.9 * var(--u) + env(safe-area-inset-bottom)); }
+body.touch .btn.b2 { right: calc(27.1 * var(--u) + env(safe-area-inset-right)); bottom: calc(25.5 * var(--u) + env(safe-area-inset-bottom)); }
+body.touch .btn.b3 { right: calc(12.3 * var(--u) + env(safe-area-inset-right)); bottom: calc(30 * var(--u) + env(safe-area-inset-bottom)); }
+/* Con un jugador o la pelota detrás, el botón se trasluce (se sigue pudiendo tocar) */
+.btn { transition: transform .08s, opacity .15s; }
+.btn.see { opacity: .32; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .keys { position: absolute; left: 50%; bottom: calc(1.5 * var(--u)); transform: translateX(-50%); white-space: nowrap; font-size: calc(2.1 * var(--u)); opacity: .55; }
 /* En la compu, cada golpe muestra su tecla */
 .btn kbd { display: block; margin: calc(.3 * var(--u)) auto 0; font: inherit; font-size: .82em; line-height: 1.1; opacity: .75; }
 .btn:not(.main) kbd { width: 1.7em; border: 1px solid currentColor; border-radius: .35em; }
 .btn.main kbd { font-size: .6em; letter-spacing: 0; }
-.how .key { font-style: normal; color: #fff; }
-body.touch kbd, body.touch .key { display: none; }
+body.touch kbd { display: none; }
 body.touch .keys, body:not(.touch) .stick, body:not(.touch) .stick-zone { display: none; }
 
 /* Pantallas */
@@ -131,8 +142,6 @@ h2 { font-size: calc(9 * var(--u)); font-weight: 800; }
 .card .credit { font-size: calc(2.5 * var(--u)); font-weight: 500; opacity: .75; }
 .card .credit a { color: inherit; }
 .card .final { font-size: calc(8 * var(--u)); font-weight: 800; opacity: 1; }
-.how { list-style: none; display: grid; gap: calc(.8 * var(--u)); font-size: calc(2.7 * var(--u)); opacity: .85; }
-.how b { color: var(--lime); font-weight: 700; }
 .cta {
   padding: calc(1.5 * var(--u)) calc(7 * var(--u)); border-radius: 999px; background: var(--lime); color: var(--ink);
   font-size: calc(4.2 * var(--u)); font-weight: 800; letter-spacing: .06em; box-shadow: 0 0 calc(4 * var(--u)) rgba(212, 255, 63, .4);
@@ -168,7 +177,9 @@ h1.small { font-size: calc(8 * var(--u)); }
   display: block; padding: calc(.6 * var(--u)) 0 calc(.9 * var(--u)); background: rgba(8, 12, 26, .85);
   font-size: calc(3.2 * var(--u)); font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
 }
-.player:hover, .player:focus-visible { transform: translateY(-4px) scale(1.03); border-color: var(--lime); outline: none; }
+.player:hover, .player:focus-visible, body:not(.touch) .player:focus { transform: translateY(-4px) scale(1.03); border-color: var(--lime); }
+/* Foco del teclado. En la compu se ve siempre; en el celular, sólo si se usa un teclado */
+.overlay button:focus-visible, body:not(.touch) .overlay button:focus { outline: 3px solid #fff; outline-offset: 3px; }
 .player:active { transform: scale(.96); }
 
 /* Parejas */
@@ -176,13 +187,13 @@ h1.small { font-size: calc(8 * var(--u)); }
 .side { display: grid; justify-items: center; gap: var(--u); }
 .side-label { font-size: calc(2.4 * var(--u)); font-weight: 700; letter-spacing: .14em; opacity: .75; }
 .pair { display: flex; gap: calc(1.5 * var(--u)); }
-.mini { width: min(calc(21 * var(--u)), 18vw); }
+.mini { width: min(calc(28 * var(--u)), 19vw); }
 .mini figcaption { font-size: calc(2.8 * var(--u)); }
 .mini.me { border-color: var(--lime); box-shadow: 0 0 calc(3 * var(--u)) rgba(212, 255, 63, .45); }
 .versus { font-size: calc(9 * var(--u)); font-weight: 800; font-style: italic; color: var(--lime); }
 
 /* Sorteo: cada columna gira como un tragamonedas */
-.reel { position: relative; width: min(calc(21 * var(--u)), 18vw); overflow: hidden; border-radius: calc(2 * var(--u)); }
+.reel { position: relative; width: min(calc(28 * var(--u)), 19vw); overflow: hidden; border-radius: calc(2 * var(--u)); }
 .reel .mini { width: 100%; }
 .reel:not(.hit)::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(4, 8, 24, .85), inset 0 calc(-3 * var(--u)) calc(4 * var(--u)) rgba(4, 8, 24, .85); }
 .reel.hit { animation: hit .5s ease-out; }

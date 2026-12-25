@@ -10,6 +10,11 @@ export class Hud {
     this.screens = { intro: $('introScreen'), select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen') };
     this.msgTimer = null;
     document.body.classList.toggle('touch', touch);
+    this.current = null;                                  // la pantalla visible (null: se está jugando)
+    this.buttons = [...document.querySelectorAll('.btn')];
+    this.circles = null;                                  // dónde está cada botón de golpe; se mide una vez
+    addEventListener('resize', () => { this.circles = null; });
+    addEventListener('keydown', e => this.menuKey(e), true);   // antes que los controles del juego
   }
 
   // Nombres de las parejas en el marcador
@@ -25,9 +30,7 @@ export class Hud {
       this.games[t].textContent = s.games[t];
       this.serve[t].classList.toggle('off', serveTeam !== t);
     }
-    const golden = s.golden();
-    $('chip').textContent = golden ? 'PUNTO DE ORO' : 'SET 1';
-    $('chip').classList.toggle('gold', golden);
+    $('chip').hidden = !s.golden();
   }
 
   message(title, sub = '', ms = 1700) {
@@ -60,6 +63,15 @@ export class Hud {
 
   orientation(portrait) { $('rotate').hidden = !(portrait && touch); }
 
+  // boxes: rectángulos en pantalla de los jugadores y la pelota. El botón que tapa alguno se trasluce.
+  cover(boxes) {
+    if (!this.circles?.[0].r) this.circles = this.buttons.map(b => ({ x: b.offsetLeft + b.offsetWidth / 2, y: b.offsetTop + b.offsetHeight / 2, r: b.offsetWidth / 2 }));
+    this.circles.forEach((c, i) => {
+      const see = boxes.some(b => Math.hypot(c.x - Math.max(b.x0, Math.min(c.x, b.x1)), c.y - Math.max(b.y0, Math.min(c.y, b.y1))) < c.r);
+      if (see !== !!c.see) this.buttons[i].classList.toggle('see', (c.see = see));
+    });
+  }
+
   // Título de la cinemática
   title(on) { $('introTitle').classList.toggle('on', on); }
 
@@ -68,10 +80,48 @@ export class Hud {
     $('playBtn').classList.toggle('off', state === 'hidden');
     $('playBtn').disabled = state !== 'ready';
     $('playBtn').textContent = state === 'loading' ? 'Cargando jugadores…' : '¡A JUGAR!';
+    if (state === 'ready' && this.current === 'vs' && document.activeElement !== $('changeBtn')) this.focus($('playBtn'));
   }
 
   show(name) {
     for (const [key, el] of Object.entries(this.screens)) el.hidden = key !== name;
+    this.current = name;
+    document.activeElement?.blur();   // jugando no queda ningún botón con el foco
+    this.focus(this.firstButton());
+  }
+
+  // El botón donde arranca el foco en cada pantalla (en el sorteo, recién cuando termina)
+  firstButton() {
+    if (this.current === 'select') return document.querySelector('#roster button');
+    return { pause: $('resumeBtn'), end: $('againBtn') }[this.current];
+  }
+
+  // En el celular no se pone solo: quedaría marcado un botón sin que nadie lo pida
+  focus(el) { if (!touch) el?.focus(); }
+
+  // Teclado en las pantallas: flechas o WASD para moverse, Enter o espacio para elegir y Escape para volver.
+  // Lo que se usa acá no les llega a los controles del juego.
+  menuKey(e) {
+    const screen = this.screens[this.current];
+    if (!screen || this.current === 'intro' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const buttons = [...screen.querySelectorAll('button:not(:disabled)')];
+    const at = buttons.indexOf(document.activeElement);
+    const step = { ArrowLeft: -1, ArrowUp: -1, KeyA: -1, KeyW: -1, ArrowRight: 1, ArrowDown: 1, KeyD: 1, KeyS: 1 }[e.code];
+    if (step) {
+      if (at >= 0) buttons[(at + step + buttons.length) % buttons.length].focus();
+      else (buttons.includes(this.firstButton()) ? this.firstButton() : buttons[0])?.focus();
+    } else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) {
+      if (at < 0 && document.activeElement !== document.body) return;   // un enlace u otro aviso
+      if (at < 0) this.firstButton()?.focus();   // si se había perdido el foco, primero vuelve
+      else if (!e.repeat) buttons[at].click();
+    } else if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (this.current === 'pause') $('resumeBtn').click();
+      else if (this.current === 'vs' && e.code === 'Escape') $('changeBtn').click();
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   end(score) {

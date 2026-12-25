@@ -21,8 +21,11 @@ import { Sound } from './sound.js';
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo');
 
+const touch = matchMedia('(pointer: coarse)').matches;
+const SHIFT = 18;
+
 // Los personajes tienen una versión detallada para la compu y una liviana para el celular (?liviano la fuerza)
-const light = params.has('liviano') || matchMedia('(pointer: coarse)').matches;
+const light = params.has('liviano') || touch;
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true });
 let quality = Math.min(window.devicePixelRatio, 2);
@@ -77,7 +80,7 @@ const forced = validCamera(params.get('camara'));
 function savedCamera() {
   try { return validCamera(localStorage.getItem('camara')); } catch { return null; }
 }
-const view = new GameCamera(forced ?? savedCamera() ?? 'principal');
+const view = new GameCamera(forced ?? savedCamera() ?? 'principal', touch);
 const camera = view.three;
 const input = new Input();
 const hud = new Hud();
@@ -95,7 +98,8 @@ function nextCamera() {
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
-  view.resize(w / h);
+  // En el celular la cancha se corre a la izquierda (SHIFT unidades --u de style.css) y deja lugar a los botones
+  view.resize(w / h, touch ? SHIFT * Math.min(h / 100, w * 0.0055) / w : 0);
   intro?.resize(w / h);
   hud.orientation(h > w);
 }
@@ -103,7 +107,6 @@ addEventListener('resize', resize);
 resize();
 
 let running = demo, paused = false;
-const touch = matchMedia('(pointer: coarse)').matches;
 
 function serveHint() {
   const mine = game.state === 'serve' && game.server.human;
@@ -167,6 +170,15 @@ function draw(dt) {
     tmp.project(camera);
     hud.tag((tmp.x + 1) / 2 * innerWidth, (1 - tmp.y) / 2 * innerHeight, running && !paused);
   }
+  if (touch) hud.cover(running && !paused && !intro ? onScreen() : []);
+}
+
+// Dónde se ven los jugadores y la pelota, para traslucir el botón que los tape
+function onScreen() {
+  const w = innerWidth, h = innerHeight, { ball } = game;
+  const boxes = lineup.map((p, i) => view.screenBox(game.players[i].x, 0, game.players[i].z, p.height ?? DEFAULT_HEIGHT, 0.35, w, h));
+  if (ball.active || game.state === 'serve') boxes.push(view.screenBox(ball.x, ball.y - 0.1, ball.z, 0.2, 0.1, w, h));
+  return boxes.filter(Boolean);
 }
 
 // Cinemática de entrada. ?intro=1.1 la deja congelada en ese segundo (para capturas)
@@ -276,7 +288,11 @@ if (demo) {
   intro = new Intro(scene, light);
   resize();
   hud.show('intro');
-  addEventListener('keydown', e => { if (['Enter', 'Escape', ' '].includes(e.key)) endIntro(); });
+  addEventListener('keydown', e => {
+    if (!intro || !['Enter', 'Escape', ' '].includes(e.key)) return;
+    e.preventDefault();   // si no, el mismo Enter elegiría la primera tarjeta
+    endIntro();
+  });
   sound.unlock();   // sólo suena si el navegador lo permite sin haber tocado nada
 } else {
   hud.show('select');

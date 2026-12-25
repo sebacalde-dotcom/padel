@@ -20,10 +20,18 @@ export const CAMERAS = {
   tv: { name: 'TV', fov: 30, back: 24, height: 11, pitch: 24, followX: 0.2, followZ: 0, ease: 0.8, lift: 16, away: 0, turn: 0,
     wallFov: 30, wallBack: 24, wallHeight: 11, wallPitch: 24 },
 };
+// En el celular (apaisado, con los botones a la derecha) siguen menos de costado y abren un poco más,
+// así tu compañero no queda detrás de los botones
+const PHONE = {
+  principal: { followX: 0.4, fov: 38, wallFov: 51 },
+  cerca: { followX: 0.4, fov: 58, wallFov: 58 },
+};
 const KEYS = Object.keys(CAMERAS.principal).filter(k => k !== 'name');
 const SWITCH = 0.5;                       // lo que tarda en pasar de una cámara a otra (s)
 const ANTICIPATE = 0.6;                   // empieza a girar estos segundos antes del rebote
 const GO = 0.3, BACK = 0.5;               // qué tan lento gira al ir y al volver (s)
+
+const base = new THREE.Vector3(), top = new THREE.Vector3(), side = new THREE.Vector3();
 
 // Va de a poco hacia `to`, sin arrancar ni frenar de golpe
 class Smooth {
@@ -39,9 +47,11 @@ class Smooth {
 }
 
 export class GameCamera {
-  constructor(mode = 'principal') {
+  constructor(mode = 'principal', phone = false) {
     this.mode = mode;
-    this.now = { ...CAMERAS[mode] };   // los números en uso: al cambiar de cámara van de a poco a los de la nueva
+    this.phone = phone;
+    this.table = Object.fromEntries(Object.entries(CAMERAS).map(([id, c]) => [id, { ...c, ...(phone && PHONE[id]) }]));
+    this.now = { ...this.table[mode] };   // los números en uso: al cambiar de cámara van de a poco a los de la nueva
     this.from = this.now;
     this.blend = 1;
     this.widen = 1;                    // cuánto abre de más en pantallas angostas
@@ -68,9 +78,11 @@ export class GameCamera {
     this.stick = null;
   }
 
-  resize(aspect) {
-    this.three.aspect = aspect;
-    this.widen = Math.max(1, 1.8 / aspect) ** 0.75;   // en pantallas angostas abre más
+  // shift: cuánto se corre la imagen hacia la izquierda, como parte del ancho (para dejarles lugar a los botones)
+  resize(aspect, shift = 0) {
+    this.three.setViewOffset(aspect, 1, shift * aspect, 0, aspect, 1);   // también pone el aspect
+    // En pantallas angostas abre más; en los celulares no tan anchos, un poco más (ahí los botones ocupan más)
+    this.widen = Math.max(1, 1.8 / aspect, this.phone ? Math.min(1.22, 2.18 / aspect) : 1) ** 0.75;
     this.zoom();
   }
 
@@ -81,7 +93,7 @@ export class GameCamera {
 
   update(game, dt) {
     this.blend = Math.min(1, this.blend + dt / SWITCH);
-    const target = CAMERAS[this.mode], mix = THREE.MathUtils.smoothstep(this.blend, 0, 1), cfg = this.now;
+    const target = this.table[this.mode], mix = THREE.MathUtils.smoothstep(this.blend, 0, 1), cfg = this.now;
     for (const key of KEYS) cfg[key] = this.blend < 1 ? lerp(this.from[key], target[key], mix) : target[key];
 
     const me = game.human ?? game.players[0], { ball } = game;
@@ -121,6 +133,22 @@ export class GameCamera {
     pos.z -= fz * away;
     const pitch = down - lift / 2;
     this.three.lookAt(pos.x + fx * Math.cos(pitch), pos.y - Math.sin(pitch), pos.z + fz * Math.cos(pitch));
+  }
+
+  // Rectángulo en una pantalla de w × h de algo parado en (x, y, z), de alto `tall` y medio ancho `half` (en metros).
+  // Devuelve null si quedó detrás de la cámara.
+  screenBox(x, y, z, tall, half, w, h) {
+    const cam = this.three;
+    base.set(x, y, z).project(cam);
+    top.set(x, y + tall, z).project(cam);
+    side.setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(half);
+    side.set(side.x + x, side.y + y, side.z + z).project(cam);
+    if (base.z > 1 || top.z > 1) return null;
+    const r = Math.abs(side.x - base.x) * w / 2;
+    return {
+      x0: (Math.min(base.x, top.x) + 1) * w / 2 - r, x1: (Math.max(base.x, top.x) + 1) * w / 2 + r,
+      y0: (1 - Math.max(base.y, top.y)) * h / 2, y1: (1 - Math.min(base.y, top.y)) * h / 2,
+    };
   }
 
   // Pasa el joystick de "como se ve en pantalla" a los ejes de la cancha.
