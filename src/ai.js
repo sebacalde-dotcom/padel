@@ -10,12 +10,13 @@ export const maxHeight = z => (Math.abs(z) < 6.5 ? 3.0 : 2.7);
 // Mejor punto de la trayectoria para pegarle antes del segundo pique,
 // según cuánto tarda en llegar un jugador parado en (px, pz)
 export function findContact(path, team, ref, px, pz, speed = SPEED, reach = REACH) {
-  let bounces = ref.bounces, best = null;
+  let bounces = ref.bounces, best = null, offWall = false;
   for (const p of path) {
     if (p.floor && sideOf(p.z) === team) bounces++;
     // Si va directo a nuestra pared o afuera sin picar antes, es punto nuestro: se deja pasar
     if (bounces === 0 && sideOf(p.z) === team && (p.wall || p.out)) return null;
     if (bounces >= 2 || p.out) break;
+    offWall ||= p.wall && sideOf(p.z) === team;
     if (sideOf(p.z) !== team || p.y < 0.3 || p.y > maxHeight(pz)) continue;
     if (ref.serve && bounces === 0) continue;
     const need = Math.max(0, Math.hypot(p.x - px, p.z - pz) - reach * 0.6) / speed;
@@ -23,19 +24,19 @@ export function findContact(path, team, ref, px, pz, speed = SPEED, reach = REAC
     // Llegar a tiempo pesa más; después, una altura cómoda (o alta, cerca de la red, para rematar) y cuanto antes
     const comfort = p.y > 1.9 && Math.abs(pz) < 6.5 ? 0.1 : Math.abs(p.y - 1.0);
     const score = (late > 0 ? 5 + late * 10 : 0) + comfort + p.t * 0.35;
-    if (!best || score < best.score) best = { x: p.x, y: p.y, z: p.z, t: p.t, late, score };
+    if (!best || score < best.score) best = { x: p.x, y: p.y, z: p.z, t: p.t, late, score, offWall };
   }
   return best;
 }
 
-// pressure: 0 si llegó cómodo, 1 si llegó corriendo a fondo
+// pressure: 0 si llegó cómodo, 1 si llegó corriendo a fondo. Las ganas de cada cosa salen de p.style (roster.js)
 export function chooseShot(p, ball, rivals, rand, pressure = 0) {
-  const fromNet = Math.abs(p.z);
-  if (pressure > 0.6 && fromNet > 5 && rand() < 0.45) return 'globo';   // apurado, levanta para acomodarse
-  if (ball.y > 1.9 && fromNet < 6.5) return rand() < 0.85 ? 'remate' : 'golpe';
-  if (rivals.every(r => Math.abs(r.z) < 5.5) && rand() < 0.4) return 'globo';
-  if (fromNet < 5.5 && pressure < 0.5 && rivals.every(r => Math.abs(r.z) > 5.8) && rand() < 0.3) return 'dejada';
-  if (fromNet > 7 && rand() < 0.15) return 'globo';
+  const fromNet = Math.abs(p.z), style = p.style;
+  if (pressure > 0.6 && fromNet > 5 && rand() < style.globoApurado) return 'globo';   // apurado, levanta para acomodarse
+  if (ball.y > 1.9 && fromNet < style.zonaRemate) return rand() < style.remate ? 'remate' : 'golpe';
+  if (rivals.every(r => Math.abs(r.z) < 5.5) && rand() < style.globoRed) return 'globo';
+  if (fromNet < style.dejadaDesde && pressure < 0.5 && rivals.every(r => Math.abs(r.z) > 5.8) && rand() < style.dejada) return 'dejada';
+  if (fromNet > 7 && rand() < style.globoFondo) return 'globo';
   return 'golpe';
 }
 
@@ -63,12 +64,12 @@ export function basePosition(p, atNet, side, mateX, ballX) {
   let x = side * 2.3 + ballX * 0.12;
   if (mateX * side > 1) x = -side * 1.6;                                      // le invadieron el lado: cubre el que quedó libre
   else if ((x - mateX) * side < PAIR_GAP) x = mateX + side * PAIR_GAP;        // si se le acerca, se abre
-  return { x: Math.max(-4, Math.min(4, x)), z: sign * (atNet ? 3.8 : 7.4) };
+  return { x: Math.max(-4, Math.min(4, x)), z: sign * (atNet ? p.style.red : p.style.fondo) };
 }
 
 // Lo mismo en 1 contra 1: espera al medio, acompañando un poco a la pelota
 export function singlesPosition(p, atNet, ballX) {
-  return { x: Math.max(-4, Math.min(4, ballX * 0.25)), z: (p.team === 0 ? -1 : 1) * (atNet ? 3.8 : 7.4) };
+  return { x: Math.max(-4, Math.min(4, ballX * 0.25)), z: (p.team === 0 ? -1 : 1) * (atNet ? p.style.red : p.style.fondo) };
 }
 
 // Empujoncito para no encimarse con el compañero: sobre todo hacia adelante o atrás, así se cruzan sin chocar

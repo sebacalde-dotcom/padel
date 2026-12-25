@@ -213,8 +213,9 @@ h1.small { font-size: calc(8 * var(--u)); }
 #playBtn { transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), opacity .2s; }
 #playBtn.off { opacity: 0; transform: scale(.6); pointer-events: none; }
 
-/* Características: velocidad, potencia y precisión */
+/* Características: velocidad, potencia y habilidad */
 .player b, .mini figcaption { padding: calc(.6 * var(--u)) 0 calc(.3 * var(--u)); }
+.style { display: block; padding: 0 0 calc(.5 * var(--u)); background: rgba(8, 12, 26, .85); color: var(--lime); font-size: calc(2.1 * var(--u)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; text-align: center; line-height: 1.1; }
 .stats { display: grid; gap: calc(.35 * var(--u)); padding: 0 calc(.9 * var(--u)) calc(.9 * var(--u)); background: rgba(8, 12, 26, .85); }
 .stat { display: flex; align-items: center; gap: calc(.35 * var(--u)); }
 .stat em { flex: none; width: calc(4.6 * var(--u)); font-size: calc(1.9 * var(--u)); font-style: normal; font-weight: 700; letter-spacing: .06em; opacity: .6; text-align: left; }

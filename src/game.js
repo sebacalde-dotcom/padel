@@ -4,7 +4,7 @@ import { R, HALF_W, SERVICE_Z, sideOf, createBall, stepBall, predict } from './p
 import { SHOTS, solveShot, winningSmash } from './shots.js';
 import { Referee, Score } from './rules.js';
 import { maxHeight, findContact, chooseShot, chooseAim, chaseCost, basePosition, singlesPosition, avoidMate } from './ai.js';
-import { abilities } from './roster.js';
+import { abilities, PROMEDIO, STYLES, teamStyle } from './roster.js';
 
 const HUMAN_REACH = 1.28;  // un poco más de alcance para jugar con el dedo
 const ASSIST = 2.5;        // ayuda (m/s) para acomodarse cuando apretás un golpe
@@ -21,7 +21,11 @@ export const SINGLES = {
   spread: 2.4,     // hasta dónde se apunta a cada lado del medio (m); en dobles es 3,5
   aimNoise: 3.5,   // cuánto azar tiene la computadora al buscar el hueco (m); en dobles es 1,8
   risk: 1.1,       // multiplica la probabilidad de pifiar
-  legs: 0.35,      // cuánto pesa la diferencia de velocidad entre jugadores (solo, correr pesa mucho más)
+  // Solo, cada diferencia entre jugadores se paga entera. Cuánto pesa cada una (en dobles pesan del todo):
+  legs: 0.4,       // la velocidad
+  punch: 0.25,     // la potencia
+  touch: 0.1,      // la habilidad para colocar, controlar, leer la pared y elegir
+  slips: 0.4,      // la habilidad para no pifiar
 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -33,7 +37,7 @@ function createPlayers(count, demo) {
   const seats = count === 2 ? [[0, 1], [1, 1]] : [[0, 1], [0, -1], [1, 1], [1, -1]];
   return seats.map(([team, half], id) => ({
     id, team, half, human: id === 0 && !demo,
-    x: half * 2.3, z: team ? 7 : -7, vx: 0, vz: 0, yaw: team ? Math.PI : 0, swing: null, prep: null, intent: null, misjudge: { x: 0, z: 0 }, ab: abilities(),
+    x: half * 2.3, z: team ? 7 : -7, vx: 0, vz: 0, yaw: team ? Math.PI : 0, swing: null, prep: null, intent: null, misjudge: { x: 0, z: 0 }, ab: abilities(), style: STYLES.equilibrado,
   }));
 }
 
@@ -51,6 +55,9 @@ export class Game {
     this.atNet = [false, false];     // ¿qué pareja está ocupando la red?
     this.hitClock = 0;
     this.lateness = 0;   // demora extra, igual para todos, que se sortea en cada golpe
+    this.exchange = 0;   // golpes que van en el punto
+    this.offWall = false;   // ¿la pelota en juego ya rebotó en la pared del que la tiene que devolver?
+    this.plan = [STYLES.equilibrado, STYLES.equilibrado];   // cómo sube o se queda cada pareja
     if (lineup) this.setLineup(lineup);
     this.restart();
   }
@@ -67,11 +74,15 @@ export class Game {
     lineup.forEach((p, i) => {
       const ab = abilities(p.stats);
       if (this.singles) {
-        const usual = abilities(), legs = k => usual[k] + (ab[k] - usual[k]) * SINGLES.legs;
-        Object.assign(ab, { speed: legs('speed') * SINGLES.speed, reaction: legs('reaction') * SINGLES.reaction, reach: legs('reach'), risk: ab.risk * SINGLES.risk });
+        const usual = abilities(PROMEDIO), blend = { speed: 'legs', reaction: 'legs', reach: 'legs', power: 'punch', risk: 'slips', strain: 'slips' };
+        for (const k in ab) ab[k] = usual[k] + (ab[k] - usual[k]) * SINGLES[blend[k] ?? 'touch'];
+        ab.speed *= SINGLES.speed; ab.reaction *= SINGLES.reaction; ab.risk *= SINGLES.risk;
       }
       this.players[i].ab = ab;
+      // Vos decidís lo tuyo: el estilo sólo lo usan los que maneja la compu
+      this.players[i].style = (!this.players[i].human && STYLES[p.style]) || STYLES.equilibrado;
     });
+    this.plan = [0, 1].map(team => teamStyle(this.players.filter(p => p.team === team).map(p => p.style)));
     if (changed && this.ball) this.restart();   // cambió el modo: se vuelve a armar el partido
   }
 
@@ -100,7 +111,10 @@ export class Game {
     if (rmate) put(rmate, sx * 2.4, -sgn * 6.3);
     this.server = server;
     this.swapped = [false, false];
-    this.atNet = [t === 0, t === 1];   // el que saca sube a la red
+    // El que saca suele subir a la red (los defensores, no tanto)
+    this.atNet = [0, 1].map(team => team === t && this.rand() < this.plan[team].subirAlSacar);
+    this.exchange = 0;
+    this.offWall = false;
     this.box = {
       x0: Math.min(0, -sx * HALF_W), x1: Math.max(0, -sx * HALF_W),
       z0: Math.min(0, -sgn * SERVICE_Z), z1: Math.max(0, -sgn * SERVICE_Z),
@@ -134,6 +148,7 @@ export class Game {
 
     for (const e of stepBall(this.ball, dt, [], this.rand)) {
       this.events.push(e);
+      if (e.type === 'wall' && e.side !== this.ref.hitter) this.offWall = true;
       const res = this.state === 'rally' ? this.ref.judge(e) : null;
       if (res) res.fault ? this.onFault(res) : this.onPoint(res);
     }
@@ -192,7 +207,7 @@ export class Game {
           if (n > p.ab.speed * 1.1) { wantX *= p.ab.speed * 1.1 / n; wantZ *= p.ab.speed * 1.1 / n; }
         } else if (p === this.chaser[team] && contact) {
           // Se para con la pelota a su derecha. Al principio calcula mal y corrige a medida que llega.
-          const doubt = Math.min(1, contact.t / 0.7);
+          const doubt = Math.min(1, contact.t / 0.7) * (contact.offWall ? p.ab.read : 1);   // con pared se nota quién la lee bien
           toward(contact.x - right * 0.45 + p.misjudge.x * doubt, contact.z + right * 0.25 + p.misjudge.z * doubt, p.ab.speed);
         } else if (this.state !== 'point') {   // terminado el punto se quedan festejando o lamentándose
           const mate = mates.find(q => q !== p), busy = mate && mate === this.chaser[team] && (contact ?? humanContact);
@@ -273,7 +288,7 @@ export class Game {
     if (!this.ref.live || !b.active) return;
     for (const p of this.players) {
       if (!this.ref.canHit(p.team, b.z)) continue;
-      const reach = p.human ? HUMAN_REACH + (p.ab.reach - 0.92) : p.ab.reach;
+      const reach = p.human ? HUMAN_REACH + (p.ab.reach - abilities(PROMEDIO).reach) : p.ab.reach;
       const dist = Math.hypot(b.x - p.x, b.z - p.z);
       if (dist > reach || b.y < 0.2 || b.y > maxHeight(p.z) + 0.05) continue;
       if (p.human) {
@@ -286,7 +301,8 @@ export class Game {
         if (b.y < 0.5 && b.vy > 0 && dist < reach * 0.8) continue;   // espera que suba un poco
         const rivals = this.players.filter(r => r.team !== p.team);
         const shot = chooseShot(p, b, rivals, this.rand, this.pressure(p));   // primero el golpe: el orden del azar importa
-        this.hit(p, shot, this.singles ? chooseAim(rivals, this.rand, SINGLES.spread, SINGLES.aimNoise) : chooseAim(rivals, this.rand));
+        const [spread, noise] = this.singles ? [SINGLES.spread, SINGLES.aimNoise] : [3.5, 1.8];
+        this.hit(p, shot, chooseAim(rivals, this.rand, spread, noise * p.ab.choice));
       }
       return;
     }
@@ -297,19 +313,37 @@ export class Game {
 
   // aim: -1..1 a lo ancho del mundo
   hit(p, shot, aim) {
-    const b = this.ball, rand = this.rand, pressure = this.pressure(p);
+    const b = this.ball, rand = this.rand, pressure = this.pressure(p), style = p.style;
     // Cerca de la red y con la pelota a buena altura, el golpe es de ataque
     const type = shot === 'golpe' && Math.abs(p.z) < 5.5 && b.y > 0.8 && pressure < 0.7 ? 'ataque' : shot;
-    const cfg = SHOTS[type], wild = p.ab.aim * (1 + pressure);
+    const cfg = SHOTS[type], wild = p.ab.aim * (1 + pressure), driving = shot === 'golpe';
     const dir = p.team === 0 ? 1 : -1;   // hacia el campo rival
-    const tx = clamp(aim * (this.singles ? SINGLES.spread : 3.5) + gauss(rand) * wild, -4.6, 4.6);
-    const tz = dir * clamp(cfg.depth[0] + (cfg.depth[1] - cfg.depth[0]) * rand() + gauss(rand) * wild * (type === 'dejada' ? 0.35 : 0.7), 0.8, 9.2);
-    // Pifias: pocas en pelotas fáciles. Suben si llega apurado, si viene fuerte o muy baja, o si el golpe es difícil
-    const incoming = Math.hypot(b.vx, b.vy, b.vz);
-    const risk = p.ab.risk * 0.9 + 0.35 * pressure ** 2 * (p.human ? 0.6 : 1)
-      + (incoming > 17 ? 0.05 : 0) + (b.y < 0.4 ? 0.04 : 0) + (shot === 'remate' || shot === 'dejada' ? 0.03 : 0);
-    let v;
-    if (rand() < risk) {
+    const incoming = Math.hypot(b.vx, b.vy, b.vz), fast = clamp((incoming - 12) / 6, 0, 1);
+    const comfy = pressure < 0.2 && fast === 0 && b.y > 0.6;
+    // Las mañas del estilo (vos jugás con el equilibrado, que no tiene ninguna)
+    const angle = driving && style.angulo > 0 && rand() < style.angulo;
+    const tempo = driving && style.ritmo > 0 && rand() < style.ritmo ? (rand() < 0.5 ? -1 : 1) : 0;
+    const spread = this.singles ? SINGLES.spread : 3.5;
+    const tx = clamp((angle ? Math.sign(aim || 1) * 1.25 : aim * style.ancho) * spread * p.ab.width + gauss(rand) * wild, -4.6, 4.6);
+    let deep = rand();
+    if (driving) deep += (1 - deep) * style.profundo;
+    let depth = angle ? 3.4 + 1.4 * deep : cfg.depth[0] + (cfg.depth[1] - cfg.depth[0]) * deep;
+    // Sin toque, la dejada queda larga y el globo corto y bajo
+    if (type === 'dejada') depth += 0.3 * p.ab.clumsy;
+    if (type === 'globo') depth -= 0.2 * p.ab.clumsy * rand();
+    const tz = dir * clamp(depth + gauss(rand) * wild * (type === 'dejada' ? 0.35 : 0.7), 0.8, 9.2);
+    let k = tempo ? (tempo + 1) / 2 : rand();
+    if (type === 'globo') k = clamp(k * (1 - 0.25 * p.ab.clumsy) + 0.15 * (2 - p.ab.clumsy), 0, 1);
+    let power = p.ab.power * (tempo < 0 ? 0.82 : 1);
+    if (comfy && driving) power += style.contra * Math.max(0, p.ab.power - 1);
+    // Pifias: pocas en pelotas fáciles. Suben si llega apurado, si viene fuerte, muy baja o de la pared, o si el golpe es difícil
+    const hard = 0.35 * pressure ** 2 * (p.human ? 0.6 : 1) + 0.07 * fast + (b.y < 0.4 ? 0.04 : 0) + (this.offWall ? 0.015 : 0);
+    const risk = p.ab.risk * 0.9 + hard * p.ab.strain + (shot === 'remate' || shot === 'dejada' ? 0.03 : 0);
+    const trouble = Math.max(pressure, fast);
+    // En los puntos larguísimos la paciencia se acaba: así dos defensores no pelotean para siempre
+    const tired = Math.max(0, ++this.exchange - 14) * 0.006;
+    let v, weak = false;
+    if (rand() < risk + tired) {
       if (rand() < 0.65) {
         const dx = tx - b.x, dy = 0.35 - b.y, dz = -b.z, d = Math.hypot(dx, dy, dz);   // a la red
         v = { vx: dx / d * 14, vy: dy / d * 14, vz: dz / d * 14, spin: 0 };
@@ -317,20 +351,27 @@ export class Game {
         v = solveShot(shot === 'globo' ? 'globo' : 'golpe', b, { x: tx, y: R, z: dir * 11.5 }, rand(), p.ab.power);   // larga
       }
       this.events.push({ type: 'mishit', player: p.id });
+    } else if (driving && trouble > 0.3 && rand() < p.ab.weak * trouble) {
+      // No la controló: la devuelve alta y corta, servida para atacar
+      weak = true;
+      v = solveShot('globo', b, { x: tx * 0.6, y: R, z: dir * (3.5 + 2 * rand()) }, 0);
     } else {
       // Con buena altura el remate puede irse por arriba: más seguido cuanto más potente es el jugador
       if (shot === 'remate' && rand() < 0.65 + 1.5 * (p.ab.power - 1)) v = winningSmash(b, dir, aim, p.ab.power);
-      v ??= solveShot(type, b, { x: tx, y: R, z: tz }, rand(), p.ab.power);
+      v ??= solveShot(type, b, { x: tx, y: R, z: tz }, k, power);
     }
     Object.assign(b, { vx: v.vx, vy: v.vy, vz: v.vz, spin: v.spin, rolling: false });
     this.ref.hit(p.team);
+    this.offWall = false;
     if (!p.human && !this.players.some(q => q.human && q.team === p.team) && p.x * this.side(p) < -1) this.swapped[p.team] = !this.swapped[p.team];   // le pegó del otro lado: se quedan cambiados
     this.hitClock = 0;
-    // Suben a la red después de un globo o si pegaron desde cerca; desde el fondo, un golpe común los deja defendiendo
-    this.atNet[p.team] = shot === 'globo' || Math.abs(p.z) < 5.5 || (pressure < 0.2 && rand() < 0.2);
+    // Suben a la red después de un globo, si pegaron desde cerca o con un golpe cómodo: cuánto, según el plan de la pareja
+    const plan = this.plan[p.team];
+    this.atNet[p.team] = !weak && (shot === 'globo' ? rand() < plan.subirTrasGlobo
+      : Math.abs(p.z) < plan.subirDesde || (pressure < 0.2 && rand() < plan.subirComodo));
     this.lateness = rand() * 0.08 + (SURPRISE[shot] ?? 0);
     for (const q of this.players) q.wrongFoot = q.team !== p.team && Math.abs(q.vx) > 1 && (tx - q.x) * q.vx < 0;
-    for (const q of this.players) q.misjudge = { x: gauss(rand) * 0.6, z: gauss(rand) * 1.2 };
+    for (const q of this.players) q.misjudge = { x: gauss(rand) * 0.6 * q.ab.read, z: gauss(rand) * 1.2 * q.ab.read };
     const near = Math.abs(b.x - p.x) < 0.35;
     p.swing = { kind: shot, t: 0.15, side: near && p.prep ? p.prep.side : this.swingSide(p), at: { x: b.x, y: b.y, z: b.z } };
     this.events.push({ type: 'hit', player: p.id, team: p.team, shot, x: b.x, y: b.y, z: b.z });

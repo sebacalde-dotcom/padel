@@ -13,7 +13,8 @@ function seeded(a) {
   };
 }
 
-const count = (obj, key) => { obj[key] = (obj[key] || 0) + 1; };
+const add = (obj, key, n) => { obj[key] = (obj[key] || 0) + n; };
+const count = (obj, key) => add(obj, key, 1);
 const names = lineup => lineup.length === 2
   ? `${lineup[0].name} contra ${lineup[1].name}`
   : `${lineup[0].name} y ${lineup[1].name} contra ${lineup[2].name} y ${lineup[3].name}`;
@@ -25,6 +26,8 @@ function play(lineup, rand, autopilot = false) {
   const me = autopilot ? game.human : null;
   const reasons = {}, shots = {}, rallies = [];
   let time = 0, rally = 0, faults = 0, mishits = 0, mine = 0, server = 0;
+  const per = lineup.map(() => ({}));   // por jugador: qué golpes usa, cuánto está en la red, cuánto corre y pifia
+  let mishit = false;
 
   while (game.state !== 'match' && time < 4 * 3600) {
     let input = {};
@@ -39,14 +42,28 @@ function play(lineup, rand, autopilot = false) {
     const serving = game.serveTeam;
     game.update(1 / 60, input);
     time += 1 / 60;
+    if (game.state === 'rally') for (const p of game.players) {
+      const q = per[p.id];
+      add(q, 'time', 1); add(q, 'dist', Math.hypot(p.vx, p.vz) / 60);
+      if (Math.abs(p.z) < 5) add(q, 'red', 1);
+    }
     for (const e of game.events) {
-      if (e.type === 'hit') { rally++; count(shots, e.shot); if (me && e.player === me.id) mine++; }
-      if (e.type === 'mishit') mishits++;
+      if (e.type === 'hit') {
+        rally++; count(shots, e.shot); if (me && e.player === me.id) mine++;
+        const q = per[e.player], apurado = game.pressure(game.players[e.player]) > 0.3;
+        if (e.shot !== 'saque') {
+          count(q, 'golpes'); count(q, e.shot); count(q, apurado ? 'apurado' : 'comodo');
+          if (mishit) count(q, apurado ? 'pifiaApurado' : 'pifiaComodo');
+          if (e.shot === 'golpe' || e.shot === 'remate') { count(q, 'fuertes'); add(q, 'vel', Math.hypot(game.ball.vx, game.ball.vy, game.ball.vz)); }
+        }
+        mishit = false;
+      }
+      if (e.type === 'mishit') { mishits++; mishit = true; }
       if (e.type === 'fault') { faults++; count(reasons, `Falta: ${e.reason}`); }
       if (e.type === 'point') { count(reasons, e.reason); rallies.push(rally); rally = 0; if (e.winner === serving) server++; }
     }
   }
-  return { game, reasons, shots, rallies, time, faults, mishits, mine, server, done: game.state === 'match' };
+  return { game, per, reasons, shots, rallies, time, faults, mishits, mine, server, done: game.state === 'match' };
 }
 
 for (const seed of [1, 2, 3]) {
@@ -69,15 +86,6 @@ for (const seed of [1, 2, 3]) {
   console.log(`  golpes: ${JSON.stringify(r.shots)} · pifias: ${r.mishits} · faltas de saque: ${r.faults}`);
 }
 
-// Las características tienen que notarse: los rápidos y precisos deberían ganar más seguido
-console.log('\n¿Se notan las características? (mismo partido, 3 semillas)');
-const duelo = ['gato', 'paloma', 'jochi', 'pajaro'].map(byId);
-for (const seed of [11, 22, 33]) {
-  const r = play(duelo, seeded(seed));
-  console.log(`  ${names(duelo)} → ${r.game.score.games.join('-')}`);
-  if (!r.done) failed = true;
-}
-
 // Un partido con el jugador 0 manejado por un "humano" automático, para probar controles y saque
 {
   const rand = seeded(7);
@@ -87,29 +95,43 @@ for (const seed of [11, 22, 33]) {
   console.log(`\nCon humano automático (${names(lineup)}): ${r.done ? `terminó ${r.game.score.games.join('-')}` : 'NO TERMINÓ'}, ${r.rallies.length} puntos, ${r.mine} golpes tuyos`);
 }
 
-// Uno contra uno: cada jugador contra los dos que le siguen en la lista (12 partidos)
+// Uno contra uno, todos contra todos (15 partidos). Para medir el equilibrio en serio hacen falta muchos más.
 {
-  let puntos = 0, golpes = 0, maximo = 0, buenos = 0, red = 0, pared = 0, saque = 0, minutos = 0;
-  const ganados = Object.fromEntries(ROSTER.map(p => [p.name, 0]));
-  for (const [i, a] of ROSTER.entries()) for (const step of [1, 2]) {
-    const lineup = [a, ROSTER[(i + step) % ROSTER.length]];
-    const r = play(lineup, seeded(100 * step + i));
+  let puntos = 0, golpes = 0, maximo = 0, buenos = 0, red = 0, pared = 0, saque = 0, minutos = 0, partidos = 0;
+  const total = Object.fromEntries(ROSTER.map(p => [p.id, { ganados: 0, puntos: 0 }]));
+  for (const [i, x] of ROSTER.entries()) for (const [j, y] of ROSTER.entries()) {
+    if (j <= i) continue;
+    const lineup = (i + j) % 2 ? [x, y] : [y, x];   // alternando quién saca primero
+    const r = play(lineup, seeded(100 * i + j));
     if (!r.done) { failed = true; continue; }
+    partidos++;
     puntos += r.rallies.length;
-    golpes += r.rallies.reduce((x, y) => x + y, 0);
+    golpes += r.rallies.reduce((a, b) => a + b, 0);
     maximo = Math.max(maximo, ...r.rallies);
     buenos += (r.reasons['Doble pique'] || 0) + (r.reasons['¡Salió por arriba!'] || 0);
     red += r.reasons['No pasó la red'] || 0;
     pared += r.reasons['Pegó en la pared sin picar'] || 0;
     saque += r.server;
     minutos += r.time / 60;
-    ganados[lineup[r.game.score.winner].name]++;
+    total[lineup[r.game.score.winner].id].ganados++;
+    lineup.forEach((p, k) => {
+      const t = total[p.id];
+      t.puntos += r.rallies.length;
+      for (const [key, n] of Object.entries(r.per[k])) add(t, key, n);
+    });
   }
-  const pct = n => `${Math.round((100 * n) / Math.max(1, puntos))}%`;
-  console.log(`\n1 contra 1 (12 partidos, ${puntos} puntos, ${(minutos / 12).toFixed(1)} min por partido)`);
+  const pct = (n, de = puntos) => `${Math.round((100 * n) / Math.max(1, de))}%`;
+  console.log(`\n1 contra 1, todos contra todos (${partidos} partidos, ${puntos} puntos, ${(minutos / partidos).toFixed(1)} min por partido)`);
   console.log(`  golpes por punto: promedio ${(golpes / puntos).toFixed(1)}, máximo ${maximo}`);
   console.log(`  puntos ganados con un buen golpe: ${pct(buenos)} · a la red: ${pct(red)} · a la pared: ${pct(pared)} · ganados por el que saca: ${pct(saque)}`);
-  console.log(`  partidos ganados (de 4): ${Object.entries(ganados).map(([n, g]) => `${n} ${g}`).join(', ')}`);
+  console.log('\n  ¿Se notan las características y los estilos? (ganados: partidos de 5)');
+  console.log('  jugador  estilo       V P H  ganados remate globo dejada en la red  pifia (cómodo/apurado)  golpe m/s  m por punto');
+  for (const p of ROSTER) {
+    const t = total[p.id], { velocidad, potencia, habilidad } = p.stats;
+    console.log(`  ${p.name.padEnd(8)} ${p.style.padEnd(12)} ${velocidad} ${potencia} ${habilidad}  ${String(t.ganados).padStart(4)}   ` +
+      `${pct(t.remate || 0, t.golpes).padStart(6)} ${pct(t.globo || 0, t.golpes).padStart(5)} ${pct(t.dejada || 0, t.golpes).padStart(5)} ${pct(t.red || 0, t.time).padStart(8)}  ` +
+      `${`${pct(t.pifiaComodo || 0, t.comodo)} / ${pct(t.pifiaApurado || 0, t.apurado)}`.padStart(16)}  ${(t.vel / t.fuertes).toFixed(1).padStart(13)}  ${(t.dist / t.puntos).toFixed(1).padStart(8)}`);
+  }
 
   const lineup = drawLineup('tincho', seeded(8), 2);
   const r = play(lineup, seeded(8), true);

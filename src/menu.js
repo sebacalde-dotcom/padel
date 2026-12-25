@@ -1,8 +1,11 @@
 // Pantallas de elegir modo y jugador, y del sorteo del compañero y los rivales, que giran como un tragamonedas.
-import { STAT_LABELS } from './roster.js';
+import { STAT_LABELS, STYLES } from './roster.js';
 
 const $ = id => document.getElementById(id);
 const hex = n => `#${n.toString(16).padStart(6, '0')}`;
+
+// Cómo juega cuando lo maneja la compu
+const styleName = p => `<small class="style">${STYLES[p.style].label}</small>`;
 
 // Las tres características, en barritas de 5
 const stats = p => `<div class="stats">${STAT_LABELS.map(([key, label]) => {
@@ -33,7 +36,7 @@ export class Menu {
       const card = document.createElement('button');
       card.className = 'player';
       card.style.setProperty('--accent', hex(p.accent));
-      card.innerHTML = `<img alt="" src="${portraits[p.id]}"><b>${p.name}</b>${stats(p)}`;
+      card.innerHTML = `<img alt="" src="${portraits[p.id]}"><b>${p.name}</b>${styleName(p)}${stats(p)}`;
       card.addEventListener('click', () => onChoose(p.id));
       $('roster').append(card);
     }
@@ -52,7 +55,7 @@ export class Menu {
   async draw(lineup, roster, portraits, sound, stopped) {
     const card = (p, me) =>
       `<figure class="mini${me ? ' me' : ''}" style="--accent:${hex(p.accent)}">` +
-      `<img alt="" src="${portraits[p.id]}"><figcaption>${me ? 'Vos · ' : ''}${p.name}</figcaption>${stats(p)}</figure>`;
+      `<img alt="" src="${portraits[p.id]}"><figcaption>${me ? 'Vos · ' : ''}${p.name}</figcaption>${styleName(p)}${stats(p)}</figure>`;
     const reel = '<div class="reel"><div class="strip"></div></div>';
     const singles = lineup.length === 2;
     $('vsScreen').classList.toggle('singles', singles);
