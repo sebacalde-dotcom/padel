@@ -52,6 +52,10 @@
   <div class="card wide">
     <h1 class="small">PADEL <span>PARK</span></h1>
     <p class="lead">Elegí tu jugador</p>
+    <div class="modes" role="group" aria-label="Modo de juego">
+      <button class="mode" data-mode="1v1" aria-pressed="false">1 vs 1</button>
+      <button class="mode" data-mode="2v2" aria-pressed="true">2 vs 2</button>
+    </div>
     <div class="roster" id="roster"></div>
     <p class="credit">Golpes grabados: <a href="https://github.com/jdpulgarin/Tennis-MoCap" target="_blank" rel="noopener">Tennis-MoCap</a>, de Pulgarin-Giraldo y otros, adaptado · <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.es" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
   </div>
@@ -59,9 +63,9 @@
 <section class="overlay" id="vsScreen" hidden>
   <div class="card wide">
     <div class="vs">
-      <div class="side"><span class="side-label">TU EQUIPO</span><div class="pair" id="pair0"></div></div>
+      <div class="side"><span class="side-label" id="label0">TU EQUIPO</span><div class="pair" id="pair0"></div></div>
       <b class="versus">VS</b>
-      <div class="side"><span class="side-label">RIVALES</span><div class="pair" id="pair1"></div></div>
+      <div class="side"><span class="side-label" id="label1">RIVALES</span><div class="pair" id="pair1"></div></div>
     </div>
     <p class="draw" id="drawText" aria-live="polite"></p>
     <div class="actions"><button class="ghost" id="changeBtn">Cambiar</button><button class="cta" id="playBtn">¡A JUGAR!</button></div>

@@ -10,7 +10,7 @@ import { loadClips } from './view/clips.js';
 import { buildStadium } from './view/stadium.js';
 import { makePlayer, animatePlayer, disposePlayer } from './view/players.js';
 import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js';
-import { Menu } from './menu.js';
+import { Menu, MODES } from './menu.js';
 import { BallView } from './view/ball.js';
 import { Intro } from './view/intro.js';
 import { Input } from './input.js';
@@ -58,13 +58,13 @@ loadClips();
 const game = new Game({ demo });
 let views = [], lineup = [];
 
-// lineup: [vos, compañero, rival, rival], tomados de ROSTER
+// lineup: [vos, compañero, rival, rival] o [vos, rival], tomados de ROSTER
 function setLineup(players) {
   lineup = players;
   game.setLineup(players);
   views.forEach(disposePlayer);
   views = players.map((p, i) => {
-    const v = makePlayer(p.look, { ...TEAM_KITS[i < 2 ? 0 : 1], ring: i === 0 && !demo }, p.height ?? DEFAULT_HEIGHT);
+    const v = makePlayer(p.look, { ...TEAM_KITS[game.players[i].team], ring: i === 0 && !demo }, p.height ?? DEFAULT_HEIGHT);
     v.festejo = p.festejo;
     scene.add(v.root);
     return v;
@@ -138,7 +138,7 @@ function handleEvents() {
         break;
       case 'point': {
         let sub = e.reason;
-        if (e.info?.game) sub += e.info.team === 0 ? ' · Game para ustedes' : ' · Game rival';
+        if (e.info?.game) sub += e.info.team === 1 ? ' · Game rival' : game.singles ? ' · Game para vos' : ' · Game para ustedes';
         else if (e.info?.golden) sub += ' · era punto de oro';
         hud.message(e.winner < 0 ? 'Se repite' : e.winner === 0 ? '¡Punto!' : 'Punto rival', sub);
         if (e.winner >= 0) stadium.cheer(e.info?.game ? 1 : e.winner === 0 ? 0.7 : 0.35);   // el público está con vos
@@ -240,10 +240,10 @@ function start() {
       .catch(() => { /* no todos los navegadores lo permiten */ });
   }
 }
-// Elegiste jugador: se sortean compañero y rivales con el tragamonedas y, mientras, se bajan sólo esos cuatro
+// Elegiste jugador: se sortean los demás con el tragamonedas y, mientras, se bajan sólo los del partido
 let choice = 0;
 async function choose(id) {
-  const mine = ++choice, players = drawLineup(id), stopped = () => mine !== choice;   // eligió a otro mientras giraba
+  const mine = ++choice, players = drawLineup(id, Math.random, menu.size), stopped = () => mine !== choice;   // eligió a otro mientras giraba
   sound.unlock();
   hud.play('hidden');
   hud.show('vs');
@@ -268,15 +268,19 @@ hud.on('camBtn', nextCamera);
 input.onCamera = () => { if (!paused) nextCamera(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
-// ?equipo=fer,tincho,jochi,gato fija las parejas (vos, compañero, rivales); si no, se sortean
-const fixed = (params.get('equipo') ?? '').split(',').map(byId).filter(Boolean);
-const first = fixed.length === 4 ? fixed : demo ? drawLineup(ROSTER[Math.floor(Math.random() * ROSTER.length)].id) : null;
+const portraits = Object.fromEntries(ROSTER.map(p => [p.id, `retratos/${p.id}.webp`]));   // se hacen con maqueta/retratos.html
+const menu = new Menu(ROSTER, portraits, choose, params.get('modo'));   // ?modo=1v1|2v2 fija el modo
+
+// ?equipo=fer,tincho,jochi,gato fija las parejas (vos, compañero, rivales) y ?equipo=fer,tincho arma un 1 contra 1.
+// Con un nombre mal escrito no se fija nada. Si no, con ?demo se sortean.
+const named = (params.get('equipo') ?? '').split(',').map(byId);
+const fixed = [2, 4].includes(named.length) && named.every(Boolean) ? named : null;
+const size = MODES[params.get('modo')] ?? 4;   // la demo arranca en dobles
+const first = fixed ?? (demo ? drawLineup(ROSTER[Math.floor(Math.random() * ROSTER.length)].id, Math.random, size) : null);
 if (first) {
   await loadModels(first, { light });
   setLineup(first);
 }
-const portraits = Object.fromEntries(ROSTER.map(p => [p.id, `retratos/${p.id}.webp`]));   // se hacen con maqueta/retratos.html
-const menu = new Menu(ROSTER, portraits, choose);
 hud.score(game.score, game.serveTeam);
 if (demo) {
   hud.show(null);

@@ -100,12 +100,12 @@ export const TEAM_KITS = [
 
 export const byId = id => ROSTER.find(p => p.id === id);
 
-// Tu jugador más tres sorteados entre los demás: [vos, compañero, rival, rival]
-export function drawLineup(myId, rand = Math.random) {
+// Tu jugador más los sorteados entre los demás: [vos, compañero, rival, rival], o [vos, rival] con size 2
+export function drawLineup(myId, rand = Math.random, size = 4) {
   const others = ROSTER.filter(p => p.id !== myId);
   for (let i = others.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [others[i], others[j]] = [others[j], others[i]];
   }
-  return [byId(myId), ...others.slice(0, 3)];
+  return [byId(myId), ...others.slice(0, size - 1)];
 }

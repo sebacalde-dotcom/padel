@@ -9,7 +9,13 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - `node test/csp.mjs` revisa la política de seguridad de `index.html` (qué código puede correr en la página). Correrlo si se toca el import map o se suma un sitio externo.
 - No hay build ni dependencias: son módulos ES, y Three.js 0.170 se carga desde jsDelivr con un import map (en `index.html`).
 - Con `?demo` juegan los cuatro solos; `?demo&warp=8` además adelanta 8 s de partido (sirve para capturas).
-- `?equipo=fer,tincho,jochi,gato` fija las parejas (vos, compañero, rivales) y `?elegir=fer` abre directo la pantalla de parejas.
+- `?equipo=fer,tincho,jochi,gato` fija las parejas (vos, compañero, rivales), `?equipo=fer,tincho` arma un 1 contra 1 y `?elegir=fer` abre directo la pantalla del sorteo. `?modo=1v1|2v2` fija el modo (con `?demo` y `?elegir`).
+
+## Modos
+- Hay 2 contra 2 y 1 contra 1. No hay un dato aparte: el modo sale del largo del `lineup` que recibe `Game` (4: `[vos, compañero, rival, rival]`; 2: `[vos, rival]`), y el resultado queda en `game.score.winner`. En el código, `game.singles`.
+- El último modo elegido se recuerda (`localStorage`, clave `modo`; por defecto 2v2).
+- El equilibrio del 1v1 está en `SINGLES`, en `game.js` (velocidad, reacción, cuánto se apunta al rincón, pifias y cuánto pesa la velocidad de cada uno). No toca el 2v2.
+- En el celular el 1v1 tiene sus propios números de cámara (`PHONE_SINGLES` en `camera.js`).
 
 ## Publicación
 - Está en GitHub Pages: https://sebacalde-dotcom.github.io/padel/ (repo público `sebacalde-dotcom/padel`, rama `main`, raíz).
@@ -23,7 +29,7 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - Los jugadores son amigos del usuario:
   - `src/roster.js` tiene el apodo y los rasgos de cada uno, y sortea las parejas.
   - `src/view/character.js` modela los personajes: el cuerpo es común a todos (se calcula una vez) y la cabeza sale de los rasgos de cada uno. `maqueta/personaje.html` los muestra (`?vista=cara`, de cerca).
-  - Los personajes se hacen en Blender 4.5 con MPFB y los tienen los seis (los jugadores nuevos se suman de a uno). Cada uno tiene `look.model` en el roster y dos archivos en `modelos/`: `<id>.bin`, detallado, para la compu, y `<id>-liviano.bin` para el celular (o con `?liviano`). Los lee `src/view/model.js`, y se bajan sólo los cuatro del partido, al elegir jugador. Si uno no carga, se usa el muñeco de `character.js`.
+  - Los personajes se hacen en Blender 4.5 con MPFB y los tienen los seis (los jugadores nuevos se suman de a uno). Cada uno tiene `look.model` en el roster y dos archivos en `modelos/`: `<id>.bin`, detallado, para la compu, y `<id>-liviano.bin` para el celular (o con `?liviano`). Los lee `src/view/model.js`, y se bajan sólo los del partido, al elegir jugador. Si uno no carga, se usa el muñeco de `character.js`.
   - Para rehacer un personaje, en este orden:
     1. `blender -b --python tools/blender/personaje.py -- jochi <carpeta>` (su ficha de rasgos está en `FICHAS`);
     2. `blender -b <carpeta>/jochi.blend --python tools/blender/exportar.py -- <carpeta>/jochi.bin`, y otra vez con `<carpeta>/jochi-liviano.bin liviano`;
@@ -37,7 +43,7 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
   - En el celular (`pointer: coarse`) los botones de golpe van metidos hacia adentro. Para que no tapen a tu compañero, la imagen se corre a la izquierda (`SHIFT` en `main.js`) y Principal y Cerca siguen menos de costado y abren un poco más (`PHONE` en `camera.js`). Si igual un jugador o la pelota queda detrás de un botón, se trasluce (`Hud.cover`).
   - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y luces.
   - `retratos/` tiene las imágenes de las tarjetas. Se hacen con `src/view/portraits.js`, que sólo corre en `maqueta/retratos.html`.
-  - `src/menu.js` maneja las pantallas de elegir jugador y del sorteo del compañero y los rivales, que giran como un tragamonedas.
+  - `src/menu.js` maneja las pantallas de elegir modo y jugador, y del sorteo del compañero y los rivales, que giran como un tragamonedas.
   - El teclado en las pantallas (elegir, sorteo, pausa y final) lo maneja `Hud.menuKey`: flechas o WASD mueven el foco, Enter o espacio eligen y Escape vuelve. Esas teclas no le llegan al juego.
   - `src/view/intro.js` es la cinemática de entrada: la pelota que pica al lado de la línea. `?intro=1.1` la congela en ese segundo, para capturas. No aparece con `?demo`, con `?elegir` ni si el dispositivo pide menos movimiento.
   - `src/errors.js` muestra un aviso simple si algo falla; el detalle técnico queda escondido en `<pre id="errors">`.

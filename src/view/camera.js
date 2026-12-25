@@ -26,6 +26,11 @@ const PHONE = {
   principal: { followX: 0.4, fov: 38, wallFov: 51 },
   cerca: { followX: 0.4, fov: 58, wallFov: 58 },
 };
+// En 1 contra 1 no hay compañero que cuidar y corrés todo el ancho: te sigue más y abre menos, así el rival se ve más grande
+const PHONE_SINGLES = {
+  principal: { followX: 0.65, fov: 36, wallFov: 48 },
+  cerca: { followX: 0.8, fov: 55, wallFov: 55 },
+};
 const KEYS = Object.keys(CAMERAS.principal).filter(k => k !== 'name');
 const SWITCH = 0.5;                       // lo que tarda en pasar de una cámara a otra (s)
 const ANTICIPATE = 0.6;                   // empieza a girar estos segundos antes del rebote
@@ -50,7 +55,9 @@ export class GameCamera {
   constructor(mode = 'principal', phone = false) {
     this.mode = mode;
     this.phone = phone;
-    this.table = Object.fromEntries(Object.entries(CAMERAS).map(([id, c]) => [id, { ...c, ...(phone && PHONE[id]) }]));
+    const table = extra => Object.fromEntries(Object.entries(CAMERAS).map(([id, c]) => [id, { ...c, ...(phone && extra[id]) }]));
+    this.table = table(PHONE);
+    this.singlesTable = table(PHONE_SINGLES);
     this.now = { ...this.table[mode] };   // los números en uso: al cambiar de cámara van de a poco a los de la nueva
     this.from = this.now;
     this.blend = 1;
@@ -93,7 +100,7 @@ export class GameCamera {
 
   update(game, dt) {
     this.blend = Math.min(1, this.blend + dt / SWITCH);
-    const target = this.table[this.mode], mix = THREE.MathUtils.smoothstep(this.blend, 0, 1), cfg = this.now;
+    const target = (game.singles ? this.singlesTable : this.table)[this.mode], mix = THREE.MathUtils.smoothstep(this.blend, 0, 1), cfg = this.now;
     for (const key of KEYS) cfg[key] = this.blend < 1 ? lerp(this.from[key], target[key], mix) : target[key];
 
     const me = game.human ?? game.players[0], { ball } = game;
@@ -101,9 +108,9 @@ export class GameCamera {
     if (!incoming || !target.turn) {
       this.wall = false;
     } else if (!this.wall && ball.z < me.z) {
-      // Sólo gira si la pelota ya te pasó y va a tu mitad: las del compañero no mueven la cámara
+      // Sólo gira si la pelota ya te pasó y es tuya: las del compañero no mueven la cámara
       const hit = predict(ball, ANTICIPATE).find(p => p.wall && p.z < -5);
-      if (hit && hit.x * me.half > -0.5) {
+      if (hit && (game.singles || hit.x * me.half > -0.5)) {   // en 1 contra 1 toda la cancha es tuya
         this.wall = true;
         this.turnTo = -(Math.sign(me.x) || me.half);   // se corre hacia el centro de la cancha
       }

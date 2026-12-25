@@ -17,11 +17,11 @@ export class Hud {
     addEventListener('keydown', e => this.menuKey(e), true);   // antes que los controles del juego
   }
 
-  // Nombres de las parejas en el marcador
+  // Nombres en el marcador: una pareja por lado, o un jugador en 1 contra 1
   names(lineup) {
-    const pair = (a, b) => `${a.name} · ${b.name}`.toUpperCase();
-    $('team0').textContent = pair(lineup[0], lineup[1]);
-    $('team1').textContent = pair(lineup[2], lineup[3]);
+    this.singles = lineup.length === 2;
+    const half = lineup.length / 2;
+    for (const t of [0, 1]) $(`team${t}`).textContent = lineup.slice(t * half, (t + 1) * half).map(p => p.name).join(' · ').toUpperCase();
   }
 
   score(s, serveTeam) {
@@ -108,8 +108,9 @@ export class Hud {
     const at = buttons.indexOf(document.activeElement);
     const step = { ArrowLeft: -1, ArrowUp: -1, KeyA: -1, KeyW: -1, ArrowRight: 1, ArrowDown: 1, KeyD: 1, KeyS: 1 }[e.code];
     if (step) {
-      if (at >= 0) buttons[(at + step + buttons.length) % buttons.length].focus();
-      else (buttons.includes(this.firstButton()) ? this.firstButton() : buttons[0])?.focus();
+      if (at < 0) (buttons.includes(this.firstButton()) ? this.firstButton() : buttons[0])?.focus();
+      else if (this.current === 'select') this.moveSelect(buttons, at, step, ['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS'].includes(e.code));
+      else buttons[(at + step + buttons.length) % buttons.length].focus();
     } else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) {
       if (at < 0 && document.activeElement !== document.body) return;   // un enlace u otro aviso
       if (at < 0) this.firstButton()?.focus();   // si se había perdido el foco, primero vuelve
@@ -124,8 +125,23 @@ export class Hud {
     e.stopPropagation();
   }
 
+  // Elegir jugador tiene dos filas, los modos y las tarjetas: de costado se anda por la fila; arriba y abajo se cambia de fila
+  moveSelect(buttons, at, step, vertical) {
+    const row = buttons[at].parentElement;
+    if (!vertical) {
+      const inRow = buttons.filter(b => b.parentElement === row);
+      inRow[(inRow.indexOf(buttons[at]) + step + inRow.length) % inRow.length].focus();
+    } else if (row.id === 'roster') {
+      if (step < 0) document.querySelector('.mode[aria-pressed="true"]').focus();
+    } else if (step > 0) {
+      this.firstButton().focus();
+    }
+  }
+
   end(score) {
-    $('endTitle').textContent = score.winner === 0 ? '¡Ganaron!' : 'Perdieron';
+    const won = score.winner === 0;
+    $('endTitle').textContent = this.singles ? (won ? '¡Ganaste!' : 'Perdiste') : won ? '¡Ganaron!' : 'Perdieron';
+    $('menuBtn').textContent = this.singles ? 'Elegir otro' : 'Elegir otros';
     $('endScore').textContent = `${score.games[0]} - ${score.games[1]}`;
     this.show('end');
   }

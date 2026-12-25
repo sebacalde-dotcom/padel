@@ -1,4 +1,4 @@
-// Pantallas de elegir jugador y del sorteo de las parejas, que giran como un tragamonedas.
+// Pantallas de elegir modo y jugador, y del sorteo del compañero y los rivales, que giran como un tragamonedas.
 import { STAT_LABELS } from './roster.js';
 
 const $ = id => document.getElementById(id);
@@ -11,9 +11,24 @@ const stats = p => `<div class="stats">${STAT_LABELS.map(([key, label]) => {
   return `<span class="stat"><em>${label}</em>${pips}</span>`;
 }).join('')}</div>`;
 
+export const MODES = { '1v1': 2, '2v2': 4 };   // cuántos jugadores entran a la cancha
+
+// El último modo usado se recuerda
+function savedMode() {
+  try { return localStorage.getItem('modo'); } catch { return null; }
+}
+
 export class Menu {
-  // onChoose(id) se llama al tocar una tarjeta
-  constructor(roster, portraits, onChoose) {
+  // onChoose(id) se llama al tocar una tarjeta. forced: modo que viene en la dirección (?modo=)
+  constructor(roster, portraits, onChoose, forced = null) {
+    const saved = savedMode();
+    this.setMode(Object.hasOwn(MODES, forced) ? forced : Object.hasOwn(MODES, saved) ? saved : '2v2');
+    for (const button of document.querySelectorAll('.mode')) {
+      button.addEventListener('click', () => {
+        this.setMode(button.dataset.mode);
+        try { localStorage.setItem('modo', this.mode); } catch { /* sin almacenamiento: no se recuerda */ }
+      });
+    }
     for (const p of roster) {
       const card = document.createElement('button');
       card.className = 'player';
@@ -24,16 +39,28 @@ export class Menu {
     }
   }
 
-  // lineup: [vos, compañero, rival, rival], ya sorteados. Los otros tres salen girando y frenan de a uno.
+  setMode(mode) {
+    this.mode = mode;
+    for (const b of document.querySelectorAll('.mode')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  }
+
+  // Cuántos jugadores pide el modo elegido
+  get size() { return MODES[this.mode]; }
+
+  // lineup: [vos, compañero, rival, rival] o [vos, rival], ya sorteados. Los demás salen girando y frenan de a uno.
   // sound(nombre) hace sonar cada paso; stopped() dice si hay que abandonar porque se eligió otra cosa.
   async draw(lineup, roster, portraits, sound, stopped) {
     const card = (p, me) =>
       `<figure class="mini${me ? ' me' : ''}" style="--accent:${hex(p.accent)}">` +
       `<img alt="" src="${portraits[p.id]}"><figcaption>${me ? 'Vos · ' : ''}${p.name}</figcaption>${stats(p)}</figure>`;
     const reel = '<div class="reel"><div class="strip"></div></div>';
-    $('pair0').innerHTML = card(lineup[0], true) + reel;
-    $('pair1').innerHTML = reel + reel;
-    $('drawText').textContent = 'Sorteando compañero y rivales…';
+    const singles = lineup.length === 2;
+    $('vsScreen').classList.toggle('singles', singles);
+    $('label0').textContent = singles ? 'VOS' : 'TU EQUIPO';
+    $('label1').textContent = singles ? 'RIVAL' : 'RIVALES';
+    $('pair0').innerHTML = card(lineup[0], true) + (singles ? '' : reel);
+    $('pair1').innerHTML = singles ? reel : reel + reel;
+    $('drawText').textContent = singles ? 'Sorteando rival…' : 'Sorteando compañero y rivales…';
     const others = roster.filter(p => p !== lineup[0]);
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     await Promise.all([...document.querySelectorAll('#vsScreen .reel')].map((el, i) => {
@@ -50,7 +77,7 @@ export class Menu {
         sound('stop');
       });
     }));
-    if (!stopped()) $('drawText').textContent = `Jugás con ${lineup[1].name} contra ${lineup[2].name} y ${lineup[3].name}`;
+    if (!stopped()) $('drawText').textContent = singles ? `Jugás contra ${lineup[1].name}` : `Jugás con ${lineup[1].name} contra ${lineup[2].name} y ${lineup[3].name}`;
   }
 }
 

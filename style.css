@@ -165,6 +165,13 @@ body:has(#introScreen:not([hidden])) .hud { display: none; }
 .card.wide { max-width: 96vw; }
 h1.small { font-size: calc(8 * var(--u)); }
 .card .lead { font-size: calc(3.6 * var(--u)); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--lime); opacity: 1; }
+/* 1 contra 1 o dobles: el elegido queda lleno */
+.modes { display: flex; gap: calc(2 * var(--u)); }
+.mode {
+  min-width: calc(22 * var(--u)); min-height: max(44px, calc(7 * var(--u))); padding: 0 calc(4 * var(--u)); border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, .5); font-size: calc(3.6 * var(--u)); font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+}
+.mode[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--ink); }
 .roster { display: grid; grid-template-columns: repeat(6, min(calc(22 * var(--u)), 14.5vw)); gap: calc(1.6 * var(--u)); }
 .player, .mini {
   margin: 0; overflow: hidden; border-radius: calc(2 * var(--u)); border: 2px solid rgba(255, 255, 255, .18);
@@ -191,6 +198,10 @@ h1.small { font-size: calc(8 * var(--u)); }
 .mini figcaption { font-size: calc(2.8 * var(--u)); }
 .mini.me { border-color: var(--lime); box-shadow: 0 0 calc(3 * var(--u)) rgba(212, 255, 63, .45); }
 .versus { font-size: calc(9 * var(--u)); font-weight: 800; font-style: italic; color: var(--lime); }
+
+/* En 1 contra 1 son dos tarjetas solas: un poco más grandes */
+.singles .mini, .singles .reel { width: min(calc(33 * var(--u)), 26vw); }
+.singles .reel .mini { width: 100%; }
 
 /* Sorteo: cada columna gira como un tragamonedas */
 .reel { position: relative; width: min(calc(28 * var(--u)), 19vw); overflow: hidden; border-radius: calc(2 * var(--u)); }

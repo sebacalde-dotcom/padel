@@ -3,7 +3,7 @@
 import { R, HALF_W, SERVICE_Z, sideOf, createBall, stepBall, predict } from './physics.js';
 import { SHOTS, solveShot, winningSmash } from './shots.js';
 import { Referee, Score } from './rules.js';
-import { maxHeight, findContact, chooseShot, chooseAim, chaseCost, basePosition, avoidMate } from './ai.js';
+import { maxHeight, findContact, chooseShot, chooseAim, chaseCost, basePosition, singlesPosition, avoidMate } from './ai.js';
 import { abilities } from './roster.js';
 
 const HUMAN_REACH = 1.28;  // un poco más de alcance para jugar con el dedo
@@ -14,19 +14,34 @@ const SWING_TIME = 0.75;   // lo que dura el gesto; el impacto es a los 0.15
 const SURPRISE = { remate: 0.36, dejada: 0.25 };
 const WRONG_FOOT = 0.05;   // y si la pelota va para el lado contrario al que corría
 
+// Ajustes del 1 contra 1: cada uno cubre solo los 10 m de ancho. Valen igual para vos y para la computadora.
+export const SINGLES = {
+  speed: 1.25,     // multiplica la velocidad corriendo
+  reaction: 0.75,  // multiplica lo que tarda en reaccionar al golpe rival
+  spread: 2.4,     // hasta dónde se apunta a cada lado del medio (m); en dobles es 3,5
+  aimNoise: 3.5,   // cuánto azar tiene la computadora al buscar el hueco (m); en dobles es 1,8
+  risk: 1.1,       // multiplica la probabilidad de pifiar
+  legs: 0.35,      // cuánto pesa la diferencia de velocidad entre jugadores (solo, correr pesa mucho más)
+};
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const gauss = rand => (rand() + rand() + rand() - 1.5) / 1.5;   // aproximadamente normal, en [-1, 1]
+
+// Los jugadores en la cancha: 4 (dobles) o 2 (uno contra uno). El 0 sos vos.
+// half: de qué mitad de la cancha es cada uno (x > 0 o x < 0).
+function createPlayers(count, demo) {
+  const seats = count === 2 ? [[0, 1], [1, 1]] : [[0, 1], [0, -1], [1, 1], [1, -1]];
+  return seats.map(([team, half], id) => ({
+    id, team, half, human: id === 0 && !demo,
+    x: half * 2.3, z: team ? 7 : -7, vx: 0, vz: 0, yaw: team ? Math.PI : 0, swing: null, prep: null, intent: null, misjudge: { x: 0, z: 0 }, ab: abilities(),
+  }));
+}
 
 export class Game {
   constructor({ demo = false, rand = Math.random, games = 6, lineup = null } = {}) {
     this.rand = rand;
-    // half: de qué mitad de la cancha es cada uno (x > 0 o x < 0). Vos sos el 0.
-    this.players = [
-      { id: 0, team: 0, half: 1, human: !demo },
-      { id: 1, team: 0, half: -1, human: false },
-      { id: 2, team: 1, half: 1, human: false },
-      { id: 3, team: 1, half: -1, human: false },
-    ].map(p => ({ ...p, x: p.half * 2.3, z: p.team ? 7 : -7, vx: 0, vz: 0, yaw: p.team ? Math.PI : 0, swing: null, prep: null, intent: null, misjudge: { x: 0, z: 0 }, ab: abilities() }));
+    this.demo = demo;
+    this.players = createPlayers(lineup?.length ?? 4, demo);
     this.ball = createBall();
     this.ref = new Referee();
     this.score = new Score(games);
@@ -42,35 +57,47 @@ export class Game {
 
   get human() { return this.players.find(p => p.human); }
 
-  // lineup: [vos, compañero, rival, rival] de src/roster.js.
+  get singles() { return this.players.length === 2; }
+
+  // lineup: [vos, compañero, rival, rival] o [vos, rival], de src/roster.js. El modo sale de cuántos son.
   // Cada personaje juega según sus características, y de ahí sale lo difícil que está el partido.
   setLineup(lineup) {
-    lineup.forEach((p, i) => { this.players[i].ab = abilities(p.stats); });
+    const changed = lineup.length !== this.players.length;
+    if (changed) this.players = createPlayers(lineup.length, this.demo);
+    lineup.forEach((p, i) => {
+      const ab = abilities(p.stats);
+      if (this.singles) {
+        const usual = abilities(), legs = k => usual[k] + (ab[k] - usual[k]) * SINGLES.legs;
+        Object.assign(ab, { speed: legs('speed') * SINGLES.speed, reaction: legs('reaction') * SINGLES.reaction, reach: legs('reach'), risk: ab.risk * SINGLES.risk });
+      }
+      this.players[i].ab = ab;
+    });
+    if (changed && this.ball) this.restart();   // cambió el modo: se vuelve a armar el partido
   }
 
   restart() {
     this.score.reset();
     this.serveTeam = 0;
-    this.servers = [0, 2];   // quién saca en cada equipo; se alternan
+    this.servers = this.singles ? [0, 1] : [0, 2];   // quién saca en cada equipo; en dobles se alternan
     this.pointNo = 0;
     this.faults = 0;
     this.last = null;
     this.setupServe();
   }
 
-  // Ubica a los cuatro para sacar. El primer punto de cada game se saca desde la derecha.
+  // Ubica a los jugadores para sacar. El primer punto de cada game se saca desde la derecha.
   setupServe() {
     const t = this.serveTeam, sgn = t === 0 ? -1 : 1;   // sgn: lado de la cancha del que saca
     const sx = this.pointNo % 2 === 0 ? sgn : -sgn;       // derecha de quien mira a la red = sgn
     const server = this.players[this.servers[t]];
     const mate = this.players.find(p => p.team === t && p !== server);
-    const receiver = this.players.find(p => p.team !== t && p.half === -sx);
+    const receiver = this.players.find(p => p.team !== t && (this.singles || p.half === -sx));
     const rmate = this.players.find(p => p.team !== t && p !== receiver);
     const put = (p, x, z) => Object.assign(p, { x, z, vx: 0, vz: 0, swing: null, prep: null, intent: null, yaw: p.team ? Math.PI : 0 });
     put(server, sx * 2.2, sgn * 8.3);
-    put(mate, -sx * 2.4, sgn * 3.6);
+    if (mate) put(mate, -sx * 2.4, sgn * 3.6);
     put(receiver, -sx * 2.6, -sgn * 8.6);
-    put(rmate, sx * 2.4, -sgn * 6.3);
+    if (rmate) put(rmate, sx * 2.4, -sgn * 6.3);
     this.server = server;
     this.swapped = [false, false];
     this.atNet = [t === 0, t === 1];   // el que saca sube a la red
@@ -168,10 +195,13 @@ export class Game {
           const doubt = Math.min(1, contact.t / 0.7);
           toward(contact.x - right * 0.45 + p.misjudge.x * doubt, contact.z + right * 0.25 + p.misjudge.z * doubt, p.ab.speed);
         } else if (this.state !== 'point') {   // terminado el punto se quedan festejando o lamentándose
-          const mate = mates.find(q => q !== p), busy = mate === this.chaser[team] && (contact ?? humanContact);
-          const base = basePosition(p, this.atNet[team] && !(busy && Math.abs(busy.z) > 6), this.side(p), busy ? busy.x - right * 0.45 : mate.x, b.active ? b.x : 0);
+          const mate = mates.find(q => q !== p), busy = mate && mate === this.chaser[team] && (contact ?? humanContact);
+          const ballX = b.active ? b.x : 0;
+          const base = mate
+            ? basePosition(p, this.atNet[team] && !(busy && Math.abs(busy.z) > 6), this.side(p), busy ? busy.x - right * 0.45 : mate.x, ballX)
+            : singlesPosition(p, this.atNet[team], ballX);
           toward(base.x, base.z, p.ab.speed * 0.8);
-          const away = avoidMate(p, mate);
+          const away = mate ? avoidMate(p, mate) : { x: 0, z: 0 };
           wantX += away.x; wantZ += away.z;
           const n = Math.hypot(wantX, wantZ);
           if (n > p.ab.speed) { wantX *= p.ab.speed / n; wantZ *= p.ab.speed / n; }
@@ -208,6 +238,7 @@ export class Game {
 
   // Dos compañeros no ocupan el mismo lugar: se corre el que no va a la pelota (a vos no te mueve nunca)
   keepApart(dt) {
+    if (this.singles) return;
     for (const team of [0, 1]) {
       const [a, b] = this.players.filter(p => p.team === team);
       const p = b.human || (!a.human && this.chaser[team] === b) ? a : b, mate = p === a ? b : a;
@@ -254,7 +285,8 @@ export class Game {
         if (p !== this.chaser[p.team]) continue;
         if (b.y < 0.5 && b.vy > 0 && dist < reach * 0.8) continue;   // espera que suba un poco
         const rivals = this.players.filter(r => r.team !== p.team);
-        this.hit(p, chooseShot(p, b, rivals, this.rand, this.pressure(p)), chooseAim(rivals, this.rand));
+        const shot = chooseShot(p, b, rivals, this.rand, this.pressure(p));   // primero el golpe: el orden del azar importa
+        this.hit(p, shot, this.singles ? chooseAim(rivals, this.rand, SINGLES.spread, SINGLES.aimNoise) : chooseAim(rivals, this.rand));
       }
       return;
     }
@@ -270,7 +302,7 @@ export class Game {
     const type = shot === 'golpe' && Math.abs(p.z) < 5.5 && b.y > 0.8 && pressure < 0.7 ? 'ataque' : shot;
     const cfg = SHOTS[type], wild = p.ab.aim * (1 + pressure);
     const dir = p.team === 0 ? 1 : -1;   // hacia el campo rival
-    const tx = clamp(aim * 3.5 + gauss(rand) * wild, -4.6, 4.6);
+    const tx = clamp(aim * (this.singles ? SINGLES.spread : 3.5) + gauss(rand) * wild, -4.6, 4.6);
     const tz = dir * clamp(cfg.depth[0] + (cfg.depth[1] - cfg.depth[0]) * rand() + gauss(rand) * wild * (type === 'dejada' ? 0.35 : 0.7), 0.8, 9.2);
     // Pifias: pocas en pelotas fáciles. Suben si llega apurado, si viene fuerte o muy baja, o si el golpe es difícil
     const incoming = Math.hypot(b.vx, b.vy, b.vz);
@@ -352,7 +384,7 @@ export class Game {
     }
     if (this.last?.info?.game) {
       const t = this.serveTeam;
-      this.servers[t] = this.players.find(p => p.team === t && p.id !== this.servers[t]).id;
+      this.servers[t] = this.players.find(p => p.team === t && p.id !== this.servers[t])?.id ?? this.servers[t];
       this.serveTeam = 1 - t;
     }
     this.setupServe();

@@ -39,12 +39,13 @@ export function chooseShot(p, ball, rivals, rand, pressure = 0) {
   return 'golpe';
 }
 
-// Dirección a lo ancho (-1..1): lejos del rival más cercano a esa zona, con algo de azar
-export function chooseAim(rivals, rand) {
+// Dirección a lo ancho (-1..1): lejos del rival más cercano a esa zona, con algo de azar.
+// spread: a cuántos metros del medio cae un tiro con dirección 1 · noise: cuánto azar tiene la elección
+export function chooseAim(rivals, rand, spread = 3.5, noise = 1.8) {
   let best = 0, bestScore = -Infinity;
   for (const a of [-0.85, -0.35, 0.35, 0.85]) {
-    const gap = Math.min(...rivals.map(r => Math.abs(r.x - a * 3.5)));
-    const s = gap + rand() * 1.8;
+    const gap = Math.min(...rivals.map(r => Math.abs(r.x - a * spread)));
+    const s = gap + rand() * noise;
     if (s > bestScore) { bestScore = s; best = a; }
   }
   return best;
@@ -63,6 +64,11 @@ export function basePosition(p, atNet, side, mateX, ballX) {
   if (mateX * side > 1) x = -side * 1.6;                                      // le invadieron el lado: cubre el que quedó libre
   else if ((x - mateX) * side < PAIR_GAP) x = mateX + side * PAIR_GAP;        // si se le acerca, se abre
   return { x: Math.max(-4, Math.min(4, x)), z: sign * (atNet ? 3.8 : 7.4) };
+}
+
+// Lo mismo en 1 contra 1: espera al medio, acompañando un poco a la pelota
+export function singlesPosition(p, atNet, ballX) {
+  return { x: Math.max(-4, Math.min(4, ballX * 0.25)), z: (p.team === 0 ? -1 : 1) * (atNet ? 3.8 : 7.4) };
 }
 
 // Empujoncito para no encimarse con el compañero: sobre todo hacia adelante o atrás, así se cruzan sin chocar

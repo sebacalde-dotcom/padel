@@ -17,7 +17,7 @@
 <script>addEventListener('error', e => { document.getElementById('info').textContent = e.message; });</script>
 <script type="module">
 // Los personajes del juego, uno al lado del otro. ?vista=cara los muestra de cerca
-// y ?vista=festejos, en movimiento, con el festejo de cada uno. ?vista=golpes&jugador=jochi: uno solo, en cada golpe.
+// y ?vista=festejos, en movimiento, con el festejo de cada uno (?vista=lamentos: los tres gestos de perder un punto). ?vista=golpes&jugador=jochi: uno solo, en cada golpe.
 // Con &liviano muestra la versión para celular.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -26,7 +26,7 @@ import { loadModels } from '../src/view/model.js';
 import { ROSTER, TEAM_KITS } from '../src/roster.js';
 
 await loadModels(ROSTER, { base: '../', light: new URLSearchParams(location.search).has('liviano') });
-const vista = new URLSearchParams(location.search).get('vista'), face = vista === 'cara', party = vista === 'festejos';
+const vista = new URLSearchParams(location.search).get('vista'), face = vista === 'cara', sad = vista === 'lamentos', party = sad || vista === 'festejos';
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
@@ -88,7 +88,7 @@ function draw() {
   camera.aspect = innerWidth / innerHeight;
   if (face) { camera.position.set(0, 1.72, 4.6); camera.lookAt(0, 1.62, 0); }
   else if (star) { camera.position.set(-1.2, 2.4, 9.6); camera.lookAt(0, 0.95, 0); }
-  else { camera.position.set(0, 1.7, 6.6); camera.lookAt(0, 0.95, 0); }
+  else { camera.position.set(0, 1.7, Math.max(6.6, 14.5 / camera.aspect)); camera.lookAt(0, 0.95, 0); }
   camera.updateProjectionMatrix();
   renderer.render(scene, camera);
 }
@@ -96,15 +96,20 @@ addEventListener('resize', draw);
 draw();
 
 if (party) {
-  document.getElementById('info').textContent = ROSTER.map(p => `${p.name}: ${p.festejo}`).join('  ·  ');
-  const clock = new THREE.Clock(), game = { state: 'point', timer: 0, pointNo: 0, last: { winner: 0, info: { game: true } } };
-  const group = new THREE.Group();   // festejan mirando hacia -z, como en el partido: se da vuelta el grupo
-  group.rotation.y = Math.PI;
-  scene.add(group);
-  for (const { v } of list) group.add(v.root);
+  const SAD = ['mano a la cabeza', 'hombros caídos', 'mira la pala'];   // en el orden de LAMENTOS, en moves.js
+  document.getElementById('info').textContent = ROSTER.map((p, i) => `${p.name}: ${sad ? SAD[i % 3] : p.festejo}`).join('  ·  ');
+  const clock = new THREE.Clock(), game = { state: 'point', timer: 0, pointNo: 0, last: { winner: sad ? 1 : 0, info: { game: !sad } } };
+  for (const { v, s } of list) {   // cada uno en su lugar, de frente a la cámara: un game se festeja mirando hacia -z
+    const spot = new THREE.Group();
+    spot.position.x = s.x;
+    spot.rotation.y = sad ? 0 : Math.PI;
+    spot.add(v.root);
+    scene.add(spot);
+  }
   const step = dt => {
     game.timer += dt;
-    list.forEach(({ v, s }, id) => animatePlayer(v, { ...s, id, team: 0, x: -s.x, z: 0, vx: 0, yaw: Math.PI, swing: null }, dt, game));
+    if (sad && game.timer > 2.6) game.timer = 0;   // en el partido duran unos 2 segundos: se repiten
+    list.forEach(({ v, s }, id) => animatePlayer(v, { ...s, id, team: 0, x: 0, z: 0, vx: 0, yaw: sad ? 0 : Math.PI, swing: null }, dt, game));
   };
   for (let i = 0; i < 90; i++) step(1 / 60);
   renderer.setAnimationLoop(() => { step(Math.min(clock.getDelta(), 0.05)); renderer.render(scene, camera); });
