@@ -3,6 +3,7 @@
 //
 // Hay dos versiones de cada uno: la detallada para la compu y <id>-liviano.bin para el celular.
 // El archivo lo arma tools/blender/empaquetar.mjs: un encabezado con las medidas y los datos comprimidos con gzip.
+// Puede traer además las formas del festejo (cara y puño, ver tools/blender/festejo.py): se prenden con setFestejo.
 import * as THREE from 'three';
 import { racket } from './character.js';
 
@@ -29,7 +30,8 @@ async function read(buffer) {
   const size = new DataView(buffer).getUint32(4, true), info = JSON.parse(text(8, size)), n = info.vertices;
   const zip = new Blob([new Uint8Array(buffer, 8 + size)]).stream().pipeThrough(new DecompressionStream('gzip'));
   const data = new Uint8Array(await new Response(zip).arrayBuffer());
-  if (data.length !== n * 35 + info.indices * 3) throw new Error('archivo incompleto');
+  const M = info.morfados ?? 0, names = info.morfos ?? [];
+  if (data.length !== n * 35 + info.indices * 3 + M * (3 + names.length * 12)) throw new Error('archivo incompleto');
 
   // Cada columna viene como diferencias con el valor anterior, en capas de bytes (ver empaquetar.mjs)
   let at = 0;
@@ -64,7 +66,65 @@ async function read(buffer) {
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4, true));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   g.userData.shared = true;   // la usan todas las copias del jugador: no se borra con una
-  return { info, geometry: g };
+  if (!M) return { info, geometry: g };
+  at += 3 * m;
+  return { info, ...splitFace(g, readMorphs(data.subarray(at), M, names.length, info.pasoMorfo)) };
+}
+
+// Las formas del festejo: qué vértices cambian y, para cada forma, cuánto se corren ellos y sus normales
+function readMorphs(data, M, count, step) {
+  let at = 0;
+  const column = (bytes, put) => {
+    for (let i = 0, v = 0; i < M; i++) {
+      let d = 0;
+      for (let b = 0; b < bytes; b++) d |= data[at + b * M + i] << (8 * b);
+      put(i, v += (d >>> 1) ^ -(d & 1));
+    }
+    at += M * bytes;
+  };
+  const vertex = new Uint32Array(M);
+  column(3, (i, v) => { vertex[i] = v; });
+  const shapes = Array.from({ length: count }, () => {
+    const pos = new Float32Array(M * 3), nor = new Float32Array(M * 3);
+    for (let k = 0; k < 3; k++) column(2, (i, v) => { pos[i * 3 + k] = v * step; });
+    for (let k = 0; k < 3; k++) column(2, (i, v) => { nor[i * 3 + k] = v * 4 / 127; });
+    return { pos, nor };
+  });
+  return { vertex, shapes };
+}
+
+// Separa los triángulos que cambian en el festejo en una malla chica, la única con formas. El resto queda como en
+// cualquier personaje: así la tarjeta de video no paga de más por todo el cuerpo.
+function splitFace(g, { vertex, shapes }) {
+  const where = new Int32Array(g.attributes.position.count).fill(-1);
+  vertex.forEach((v, i) => { where[v] = i; });
+  const index = g.index.array, body = [], face = [], used = new Map();
+  for (let i = 0; i < index.length; i += 3) {
+    const tri = [index[i], index[i + 1], index[i + 2]];
+    if (!tri.some(v => where[v] >= 0)) body.push(...tri);
+    else for (const v of tri) {
+      if (!used.has(v)) used.set(v, used.size);
+      face.push(used.get(v));
+    }
+  }
+  const part = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    const array = new a.array.constructor(used.size * a.itemSize);
+    for (const [v, j] of used) array.set(a.array.subarray(v * a.itemSize, (v + 1) * a.itemSize), j * a.itemSize);
+    part.setAttribute(name, new THREE.BufferAttribute(array, a.itemSize, a.normalized));
+  }
+  part.setIndex(new THREE.BufferAttribute(new Uint32Array(face), 1));
+  for (const [name, key] of [['position', 'pos'], ['normal', 'nor']]) {
+    part.morphAttributes[name] = shapes.map(shape => {
+      const array = new Float32Array(used.size * 3);
+      for (const [v, j] of used) if (where[v] >= 0) array.set(shape[key].subarray(where[v] * 3, where[v] * 3 + 3), j * 3);
+      return new THREE.BufferAttribute(array, 3);
+    });
+  }
+  part.morphTargetsRelative = true;
+  part.userData.shared = true;
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(body), 1));
+  return { geometry: g, face: part };
 }
 
 // Un solo material para todo: el color y el brillo vienen en cada punto.
@@ -128,7 +188,7 @@ const near = q => (q.w < 0 ? q.set(-q.x, -q.y, -q.z, -q.w) : q);
 
 // Devuelve lo mismo que makeCharacter
 export function makeFromModel(look, gear = {}) {
-  const { info, geometry } = models.get(look.model);
+  const { info, geometry, face } = models.get(look.model);
   const bone = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); parent?.add(b); return b; };
   const { L, R } = info.lados, hz = L.cadera[2];
   const len = (a, b) => vec(a).distanceTo(vec(b));
@@ -172,11 +232,24 @@ export function makeFromModel(look, gear = {}) {
   root.add(hips);
   root.updateMatrixWorld(true);
   const shirt = new THREE.Color(look.shirt), trim = look.trim !== undefined ? new THREE.Color(look.trim) : shirt.clone().multiplyScalar(0.45);
-  const mesh = new THREE.SkinnedMesh(geometry, material([shirt, trim, new THREE.Color(look.shorts ?? gear.shorts ?? 0x1b2130)], look.heather ?? 0));
+  const kit = [shirt, trim, new THREE.Color(look.shorts ?? gear.shorts ?? 0x1b2130)];
+  const mesh = new THREE.SkinnedMesh(geometry, material(kit, look.heather ?? 0));
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   root.add(mesh);
   mesh.bind(new THREE.Skeleton(info.huesos.map(k => byName[k])));
+
+  // La cara y la mano del festejo: otra malla sobre el mismo esqueleto, con su material (mismo aspecto, con formas)
+  let setFestejo;
+  if (face) {
+    const part = new THREE.SkinnedMesh(face, material(kit, look.heather ?? 0));
+    part.castShadow = part.receiveShadow = true;
+    part.frustumCulled = false;
+    root.add(part);
+    part.bind(mesh.skeleton, mesh.bindMatrix);
+    // cara y puno: de 0 (como siempre) a 1 (del todo)
+    setFestejo = (cara, puno) => info.morfos.forEach((name, i) => { part.morphTargetInfluences[i] = name === 'cara' ? cara : puno; });
+  }
 
   // La pala va en la palma: gira con ella
   const grip = racket(look.racket ?? 0xd4ff3f), hold = r.palm.worldToLocal(vec(info.agarre));
@@ -207,5 +280,5 @@ export function makeFromModel(look, gear = {}) {
     }
   };
   const joints = { spine, neck, rSh: r.sh, rEl: r.el, rHand: r.hand, lSh: l.sh, lEl: l.el, rHip: rl.hip, rKnee: rl.knee, lHip: ll.hip, lKnee: ll.knee };
-  return { root, hips, head, joints, rFoot: rl.foot, lFoot: ll.foot, triangles: info.indices / 3, dims, modelHeight: info.alto, settle, grip };
+  return { root, hips, head, joints, rFoot: rl.foot, lFoot: ll.foot, triangles: info.indices / 3, dims, modelHeight: info.alto, settle, grip, setFestejo };
 }

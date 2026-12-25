@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { makeCharacter, liftShoulder, armUp } from './character.js';
 import { makeFromModel, hasModel } from './model.js';
 import { trackClip, clipPose, impactPoint, sweetInForearm, elbowFor, armRange, solveLeg, faceFix, SWEET } from './clips.js';
-import { READY, JOINTS, BACKSWING, clamp01, smooth, mix, swingPose, reaction, footstep } from './moves.js';
+import { READY, JOINTS, BACKSWING, clamp01, smooth, mix, swingPose, reaction, fiveReaction, festejo, footstep } from './moves.js';
+import { aimArm, bodyOf, headPoint, placeHand, twistHand, onSide, behind } from './hands.js';
 
 // look: rasgos del jugador (src/roster.js).
 // gear: lo que lleva en la cancha { shorts: color del equipo, ring: el anillo del que manejás }.
@@ -20,7 +21,9 @@ export function makePlayer(look, gear = {}, height = 1.875) {
     ring.position.y = 0.012;
     v.root.add(ring);
   }
-  return { ...v, phase: Math.random(), hipsRest: v.hips.position.clone() };
+  const player = { ...v, phase: Math.random(), hipsRest: v.hips.position.clone() };
+  bodyOf(player);   // se mide ahora, antes de que empiece a moverse
+  return player;
 }
 
 export function disposePlayer(v) {
@@ -59,23 +62,6 @@ function bendLeg(to, a, b) {
   const z = Math.asin(clamp(to.x * k / down, -1, 1));
   const x = wrap(Math.atan2(to.z, to.y) - Math.atan2(back, -down * Math.cos(z)));
   return { x, z, mid };
-}
-
-// Lleva la punta del brazo a `to`, medido desde el hombro, con el codo hacia abajo y afuera.
-// weight: 0 deja la pose como está, 1 llega justo. a: del hombro al codo; b: del codo a la punta (mano o centro de la pala)
-const up = new THREE.Vector3(), dir = new THREE.Vector3(), pole = new THREE.Vector3(), side = new THREE.Vector3(), basis = new THREE.Matrix4(), bent = new THREE.Quaternion();
-function aimArm(shoulder, elbow, to, a, b, s, weight) {
-  const d = clamp(to.length(), Math.abs(a - b) + 0.02, (a + b) * 0.995);
-  const bend = Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1));
-  const lift = Math.acos(clamp((d * d + a * a - b * b) / (2 * a * d), -1, 1));
-  dir.copy(to).normalize();
-  pole.set(s * 0.45, -1, -0.5);
-  pole.addScaledVector(dir, -pole.dot(dir)).normalize();
-  up.copy(dir).multiplyScalar(-Math.cos(lift)).addScaledVector(pole, -Math.sin(lift));          // eje del brazo, de codo a hombro
-  dir.addScaledVector(up, -dir.dot(up)).normalize();                                             // hacia dónde dobla el antebrazo
-  side.crossVectors(up, dir);
-  shoulder.quaternion.slerp(bent.setFromRotationMatrix(basis.makeBasis(side, up, dir)), weight);
-  elbow.quaternion.slerp(bent.setFromEuler(euler.set(-bend, 0, 0)), weight);
 }
 
 // Con lo grabado se conserva el gesto: el codo se dobla lo justo para que la pala quede a la distancia de la pelota
@@ -189,17 +175,29 @@ export function animatePlayer(v, p, dt, game) {
   const busy = !act ? 0 : serving ? 1 : act.t < 0 ? smooth(-0.62, -0.3, act.t) : 1 - smooth(0.32, 0.6, act.t);
   const over = game && (game.state === 'point' || game.state === 'match') && game.last?.winner >= 0;
   const since = over ? (game.state === 'match' ? v.since = (v.since ?? 0) + dt : v.since = game.timer) : (v.since = 0);
-  const react = over && since > 0.25 && !struck ? reaction({
-    won: game.last.winner === p.team, big: Boolean(game.last.info?.game) || game.state === 'match',
-    own: v.festejo, seed: p.id + (game.last.info?.game ? 0 : game.pointNo), t: since - 0.25,
-  }) : null;
+  // five: lo pone choque.js mientras chocan los 5
+  const five = over ? v.five : null, won = over && game.last.winner === p.team;
+  const lost = over && !won && since > 0.25;
+  // Cada punto perdido pasa al gesto que sigue: así no se repite, y los dos de la pareja (que arrancan corridos) no coinciden
+  if (lost && !v.sad) v.lament = (v.lament ?? p.id - 1) + 1;
+  v.sad = lost;
+  let react = null;
+  if (five) react = five.after === null ? fiveReaction(five.arm, five.hop) : festejo(five.then, five.after);
+  else if (over && since > 0.25 && !struck) {
+    react = reaction({
+      won, big: Boolean(game.last.info?.game) || game.state === 'match',
+      own: v.festejo, seed: won ? p.id + (game.last.info?.game ? 0 : game.pointNo) : v.lament, t: since - 0.25,
+    });
+  }
+  const walking = five?.after === null;
 
   // ---- Hacia dónde mira ----
   // Corriendo gira el cuerpo hacia donde va, y con el torso sigue mirando la pelota
   const speed = Math.hypot(p.vx, p.vz), run = clamp01(speed / 4);
   const off = speed > 0.3 ? wrap(Math.atan2(p.vx, p.vz) - p.yaw) : 0;
   let turn = off * smooth(1.6, 3.4, speed) * (Math.abs(off) > 2.3 ? 0.3 : 0.7) * (1 - busy * 0.75);
-  if (react) turn = wrap((game.last.info?.game || game.state === 'match' ? Math.PI : Math.atan2(-p.x, 0.6)) - p.yaw) * (p.team === 0 ? 1 : 0.4);   // festeja para la cámara
+  if (walking) turn = 0;   // camina y choca mirando para donde va
+  else if (react) turn = wrap((game.last.info?.game || game.state === 'match' ? Math.PI : Math.atan2(-p.x, 0.6)) - p.yaw) * (p.team === 0 ? 1 : 0.4);   // festeja para la cámara
   v.turn = (v.turn ?? 0) + wrap(turn - (v.turn ?? 0)) * ease(react ? 6 : 10);
   v.yaw = snap ? p.yaw : v.yaw + wrap(p.yaw - v.yaw) * ease(12);
   // Lo grabado: cuál va, con cuánto peso (cw) y en qué segundo. Con él el cuerpo mira a la red, como el tenista.
@@ -223,6 +221,7 @@ export function animatePlayer(v, p, dt, game) {
   goal.spine[0] += 0.08 * run;
   goal.rSh[0] += arms * 0.35; goal.lSh[0] -= arms * 0.75; goal.lEl[0] -= 0.25 * run;
   if (react) goal = mix(goal, react.pose, 1);
+  if (walking) { goal.lSh[0] -= arms * 0.6; goal.rSh[0] += arms * 0.3; }
   if (act && !recorded) goal = mix(goal, swingPose(act.kind, act.side, act.t, act.kind === 'golpe' && Math.abs(p.z) < 5), busy);
   if (!react) goal.spine[1] -= clamp(v.turn, -1.1, 1.1) * 0.6;
   // Si se sabe dónde está la pelota, el brazo va de la preparación a la pelota y de ahí a la terminación
@@ -289,7 +288,7 @@ export function animatePlayer(v, p, dt, game) {
   liftShoulder(J.rSh, -1, armUp(J.rSh), SHOULDER); liftShoulder(J.lSh, 1, armUp(J.lSh), SHOULDER);
 
   // Hacia dónde mira la palma: adelante en la derecha, atrás en el revés y el remate, adentro en espera
-  const palm = !act || react || recorded ? Math.PI / 2 : act.side === 'reves' || act.kind === 'remate' ? Math.PI : 0;
+  const palm = !act || react || recorded ? react?.palm ?? Math.PI / 2 : act.side === 'reves' || act.kind === 'remate' ? Math.PI : 0;
   v.basePalm = snap ? palm : v.basePalm + (palm - v.basePalm) * ease(14);
   v.palm = pose ? lerp(v.basePalm, pose.palm, cw) : v.basePalm;
 
@@ -400,5 +399,72 @@ export function animatePlayer(v, p, dt, game) {
     J.spine.worldToLocal(vec).sub(J.lSh.position);
     aimArm(J.lSh, J.lEl, vec, UPPER, FORE + 0.06, 1, w);
   }
+  // Las manos de los gestos (cabeza, cintura, pecho) y el choque los 5
+  const handTurn = poseHands(v, react, five);
+  const wrist = five?.after === null ? WRIST * five.raise : 0.3 * (react?.l?.at === 'cabeza' ? react.l.k : 0);
+  for (const sh of [J.lSh, J.rSh]) { sh.position.z += react?.hunch ?? 0; sh.position.y -= react?.drop ?? 0; }
+  // La cara y el puño cerrado del festejo contra el pecho (sólo los tiene el modelo de Fer; ver model.js)
+  const fist = react?.l?.at === 'pecho' ? react.l.k : 0;
+  v.fist = snap ? fist : (v.fist ?? 0) + (fist - (v.fist ?? 0)) * ease(14);
+  v.setFestejo?.(v.fist, v.fist);
   v.settle(v);
+  twistHand(v, 'l', handTurn, wrist);
+}
+
+const WRIST = 0.75;
+const hung = new THREE.Quaternion(), side1 = onSide(-1);
+// La pala cuelga al costado, hacia afuera y un poco hacia atrás. Dobla la muñeca, así que va antes de medir la mano.
+function hangPaddle(v) {
+  const { joints: J } = v;
+  J.spine.getWorldQuaternion(chain);
+  toward.set(-0.5, -1, -0.15).normalize().applyQuaternion(chain);
+  J.rEl.updateWorldMatrix(true, false);
+  toward.applyQuaternion(J.rEl.getWorldQuaternion(turned).invert());
+  J.rHand.quaternion.setFromUnitVectors(normal.set(0, -1, 0), toward);
+  J.rHand.updateWorldMatrix(false, true);
+}
+function hang(v, h, want) {
+  hangPaddle(v);
+  side1(v, h, want);
+}
+const handAt = new THREE.Vector3(), handTo = new THREE.Vector3(), normal = new THREE.Vector3(), toward = new THREE.Vector3(), turned = new THREE.Quaternion(), chain = new THREE.Quaternion();
+// Devuelve cuánto hay que girar la mano izquierda. WRIST: la muñeca hacia atrás al chocar los 5, así pega la palma y no los dedos
+function poseHands(v, react, five) {
+  const { joints: J } = v, l = react?.l, r = react?.r;
+  if (five?.raise > 0 && five.after === null) {
+    v.root.updateMatrixWorld(true);
+    return placeHand(v, 'l', five.at, five.normal, [0.45, -1, 0.7], five.raise, WRIST, behind(five.normal));
+  }
+  if (!l && !r && !react?.lFront) return 0;
+  v.root.updateMatrixWorld(true);
+  const body = bodyOf(v), spine = J.spine.getWorldQuaternion(chain);
+  const fromSpine = (x, y, z) => J.spine.localToWorld(handAt.set(x, y, z));
+  let turn = 0;
+  if (l?.at === 'cabeza') {
+    toward.set(0.8, 0.55, 0.12).normalize();
+    J.neck.localToWorld(headPoint(v, toward, handTo).addScaledVector(toward, 0.012));
+    normal.copy(toward).negate().applyQuaternion(J.neck.getWorldQuaternion(turned));
+    turn = placeHand(v, 'l', handTo, normal, [1, 0.15, 0.35], l.k, 0.3);
+  } else if (l?.at === 'pecho') {
+    // Entra de golpe desde adelante y abajo, y queda temblando
+    const out = 1 - l.pull;
+    // Al medio y despegado del pecho: visto de frente no tiene que tapar el bretel de la musculosa
+    handTo.copy(fromSpine(0.005 + 0.15 * out + 0.008 * l.shake, body.chestY + 0.1 - 0.2 * out + 0.012 * l.shake, body.chest + 0.11 + 0.12 * out));
+    normal.set(-0.5, -0.1, -0.85).normalize().applyQuaternion(spine);
+    turn = placeHand(v, 'l', handTo, normal, [0.65, -1, -0.1], l.k);
+  } else if (l?.at === 'cintura') {
+    handTo.copy(fromSpine(body.waist, body.waistY, 0.015));
+    normal.set(-1, -0.15, 0).normalize().applyQuaternion(spine);
+    turn = placeHand(v, 'l', handTo, normal, [1, -0.3, -0.45], l.k, 0, onSide(1));
+  } else if (react.lFront) {
+    turn = 1.5 * react.lFront;
+  }
+  if (r?.at === 'cintura') {
+    handTo.copy(fromSpine(-body.waist, body.waistY + 0.015, -0.01));
+    hung.copy(J.rHand.quaternion);
+    placeHand(v, 'r', handTo, null, [1, -0.3, -0.45], r.k, 0, hang);
+    hangPaddle(v);
+    J.rHand.quaternion.copy(hung.slerp(J.rHand.quaternion, r.k));
+  }
+  return turn;
 }

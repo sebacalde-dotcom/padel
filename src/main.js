@@ -9,6 +9,7 @@ import { loadModels } from './view/model.js';
 import { loadClips } from './view/clips.js';
 import { buildStadium } from './view/stadium.js';
 import { makePlayer, animatePlayer, disposePlayer } from './view/players.js';
+import { highFive } from './view/choque.js';
 import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js';
 import { Menu, MODES } from './menu.js';
 import { BallView } from './view/ball.js';
@@ -156,10 +157,11 @@ function handleEvents() {
 
 const tmp = new THREE.Vector3();
 function draw(dt) {
-  views.forEach((v, i) => animatePlayer(v, game.players[i], dt, game));
+  if (highFive(views, game, paused ? 0 : dt)) sound.play('clap');
+  views.forEach((v, i) => animatePlayer(v, v.actor ?? game.players[i], dt, game));
   ballView.update(game.ball, views.length > 0 && (game.ball.active || game.state === 'serve'), dt);
   const me = game.human;
-  if (!paused) view.update(game, dt);
+  if (!paused) view.update(game, dt, views[0]?.root.position);
   court.nearWall(view.amount.value, paused ? 0 : dt);
   stadium.update(dt);
   if (intro) playIntro(dt);
@@ -176,7 +178,7 @@ function draw(dt) {
 // Dónde se ven los jugadores y la pelota, para traslucir el botón que los tape
 function onScreen() {
   const w = innerWidth, h = innerHeight, { ball } = game;
-  const boxes = lineup.map((p, i) => view.screenBox(game.players[i].x, 0, game.players[i].z, p.height ?? DEFAULT_HEIGHT, 0.35, w, h));
+  const boxes = lineup.map((p, i) => view.screenBox(views[i].root.position.x, 0, views[i].root.position.z, p.height ?? DEFAULT_HEIGHT, 0.35, w, h));
   if (ball.active || game.state === 'serve') boxes.push(view.screenBox(ball.x, ball.y - 0.1, ball.z, 0.2, 0.1, w, h));
   return boxes.filter(Boolean);
 }

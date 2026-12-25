@@ -32,11 +32,12 @@ const PHONE_SINGLES = {
   cerca: { followX: 0.8, fov: 55, wallFov: 55 },
 };
 const KEYS = Object.keys(CAMERAS.principal).filter(k => k !== 'name');
+const PUSH_IN = { zoom: 0.12, aim: 0.3 };  // al festejar tu equipo un game: cuánto se acerca y cuánto apunta hacia vos
 const SWITCH = 0.5;                       // lo que tarda en pasar de una cámara a otra (s)
 const ANTICIPATE = 0.6;                   // empieza a girar estos segundos antes del rebote
 const GO = 0.3, BACK = 0.5;               // qué tan lento gira al ir y al volver (s)
 
-const base = new THREE.Vector3(), top = new THREE.Vector3(), side = new THREE.Vector3();
+const base = new THREE.Vector3(), top = new THREE.Vector3(), side = new THREE.Vector3(), ahead3 = new THREE.Vector3(), toMe = new THREE.Vector3();
 
 // Va de a poco hacia `to`, sin arrancar ni frenar de golpe
 class Smooth {
@@ -72,6 +73,7 @@ export class GameCamera {
     this.x = new Smooth(2);            // dónde sigue a tu jugador
     this.z = new Smooth(-7);
     this.lift = new Smooth(0);
+    this.push = new Smooth(0);         // 0 a 1: acercamiento del festejo
     this.stick = null;                 // dirección y giro con que empezaste a empujar el joystick
     // Quien pidió menos movimiento en su dispositivo no tiene el giro ni la transición entre cámaras
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -94,16 +96,20 @@ export class GameCamera {
   }
 
   zoom() {
-    this.three.fov = Math.min(75, this.fov * this.widen) + this.up;
+    this.three.fov = Math.min(75, this.fov * this.widen) * (1 - PUSH_IN.zoom * this.push.value) + this.up;
     this.three.updateProjectionMatrix();
   }
 
-  update(game, dt) {
+  // focus: dónde está dibujado tu jugador (en el choque los 5 no coincide con el partido)
+  update(game, dt, focus) {
     this.blend = Math.min(1, this.blend + dt / SWITCH);
     const target = (game.singles ? this.singlesTable : this.table)[this.mode], mix = THREE.MathUtils.smoothstep(this.blend, 0, 1), cfg = this.now;
     for (const key of KEYS) cfg[key] = this.blend < 1 ? lerp(this.from[key], target[key], mix) : target[key];
 
-    const me = game.human ?? game.players[0], { ball } = game;
+    const me = game.human ?? game.players[0], { ball } = game, at = focus ?? me;
+    const cheer = !this.calm && this.mode !== 'tv' && game.last?.winner === 0
+      && (game.state === 'match' || (game.state === 'point' && Boolean(game.last.info?.game)));
+    const push = this.push.to(cheer ? 1 : 0, cheer ? 0.75 : 0.4, dt);
     const incoming = game.state === 'rally' && game.ref.live && game.ref.hitter === 1;
     if (!incoming || !target.turn) {
       this.wall = false;
@@ -119,7 +125,7 @@ export class GameCamera {
     const time = this.wall ? GO : BACK;
     const k = this.amount.to(this.wall ? 1 : 0, time, dt);
     const turn = this.turn.to(this.wall && !this.calm ? this.turnTo * rad(target.turn) : 0, time, dt);
-    const x = this.x.to(me.x, cfg.ease, dt) * cfg.followX, z = this.z.to(me.z, cfg.ease, dt) * cfg.followZ;
+    const x = this.x.to(at.x, cfg.ease, dt) * cfg.followX, z = this.z.to(at.z, cfg.ease, dt) * cfg.followZ;
     const back = lerp(cfg.back, cfg.wallBack, k), height = lerp(cfg.height, cfg.wallHeight, k);
     const down = rad(lerp(cfg.pitch, cfg.wallPitch, k));
     this.fov = lerp(cfg.fov, cfg.wallFov, k);
@@ -139,7 +145,9 @@ export class GameCamera {
     pos.x -= fx * away;
     pos.z -= fz * away;
     const pitch = down - lift / 2;
-    this.three.lookAt(pos.x + fx * Math.cos(pitch), pos.y - Math.sin(pitch), pos.z + fz * Math.cos(pitch));
+    ahead3.set(fx * Math.cos(pitch), -Math.sin(pitch), fz * Math.cos(pitch));
+    if (push > 0.001) ahead3.lerp(toMe.set(at.x, 1.1, at.z).sub(pos).normalize(), PUSH_IN.aim * push).normalize();
+    this.three.lookAt(ahead3.add(pos));
   }
 
   // Rectángulo en una pantalla de w × h de algo parado en (x, y, z), de alto `tall` y medio ancho `half` (en metros).

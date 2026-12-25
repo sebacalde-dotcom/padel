@@ -2,6 +2,7 @@
 // Uso: node tools/blender/empaquetar.mjs <salida de exportar.py> modelos/<id>.bin
 // Lo que se guarda (lo lee src/view/model.js): "PPM2", el largo del encabezado, el encabezado (JSON) y los datos
 // comprimidos con gzip. Cada dato va como diferencia con el anterior y separado en capas de bytes: así comprime mucho mejor.
+// Si el personaje trae formas de festejo (festejo.py), al final van los vértices que cambian y cuánto.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
@@ -11,6 +12,8 @@ let at = 8 + size;
 const take = (Type, count) => { const a = new Type(raw.buffer.slice(raw.byteOffset + at, raw.byteOffset + at + count * Type.BYTES_PER_ELEMENT)); at += a.byteLength; return a; };
 const pos = take(Float32Array, n * 3), tint = take(Uint16Array, n * 4), nor = take(Int8Array, n * 4), bones = take(Uint8Array, n * 4), weights = take(Uint8Array, n * 4), index = take(Uint32Array, info.indices);
 
+const M = info.morfados ?? 0, morfados = M ? take(Uint32Array, M) : null;
+const morfos = (info.morfos ?? []).map(() => ({ pos: take(Float32Array, M * 3), nor: take(Int8Array, M * 4) }));
 const planes = [];
 const zigzag = v => (v << 1) ^ (v >> 31);
 // count columnas de n números, cada uno en `bytes` capas
@@ -41,7 +44,26 @@ for (let i = 0, top = 0; i < index.length; i++) {
   if (d === 0) top++;
   for (let b = 0; b < 3; b++) parts[b][i] = (d >>> (8 * b)) & 255;
 }
-const data = gzipSync(Buffer.concat([...planes, ...parts].map(p => Buffer.from(p.buffer))), { level: 9 });
+// Festejo: números de vértice (en orden) y, por forma, el corrimiento y cuánto cambia la normal (ya redondeada como arriba)
+const extra = [];
+function small(get, bytes) {
+  const out = Array.from({ length: bytes }, () => new Uint8Array(M));
+  for (let i = 0, last = 0; i < M; i++) {
+    const v = get(i), d = zigzag(v - last); last = v;
+    for (let b = 0; b < bytes; b++) out[b][i] = (d >>> (8 * b)) & 255;
+  }
+  extra.push(...out);
+}
+const PASO = 0.00002;   // dos centésimas de milímetro
+if (M) {
+  small(i => morfados[i], 3);
+  for (const m of morfos) {
+    for (let k = 0; k < 3; k++) small(i => Math.round(m.pos[i * 3 + k] / PASO), 2);
+    for (let k = 0; k < 3; k++) small(i => Math.round(m.nor[i * 4 + k] / 4) - Math.round(nor[morfados[i] * 4 + k] / 4), 2);
+  }
+  info.pasoMorfo = PASO;
+}
+const data = gzipSync(Buffer.concat([...planes, ...parts, ...extra].map(p => Buffer.from(p.buffer))), { level: 9 });
 Object.assign(info, { version: 2, min: min.map(v => +v.toFixed(5)), span: +span.toFixed(5), pasos: STEPS });
 const head = Buffer.from(JSON.stringify(info)), start = Buffer.alloc(8);
 start.write('PPM2'); start.writeUInt32LE(head.length, 4);

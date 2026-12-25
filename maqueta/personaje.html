@@ -17,12 +17,16 @@
 <script>addEventListener('error', e => { document.getElementById('info').textContent = e.message; });</script>
 <script type="module">
 // Los personajes del juego, uno al lado del otro. ?vista=cara los muestra de cerca
-// y ?vista=festejos, en movimiento, con el festejo de cada uno (?vista=lamentos: los tres gestos de perder un punto). ?vista=golpes&jugador=jochi: uno solo, en cada golpe.
-// Con &liviano muestra la versión para celular.
+// y ?vista=festejos, en movimiento, con el festejo de cada uno (Paloma choca los 5 con el que tiene al lado).
+// ?vista=lamentos: los cinco gestos de perder un punto; con &gesto=1 a 5, los seis haciendo el mismo.
+// En esas dos: &jugador=fer muestra uno solo, &ver=costado lo gira y &t=1 lo congela en ese segundo.
+// ?vista=golpes&jugador=jochi: uno solo, en cada golpe. Con &liviano muestra la versión para celular.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlayer, animatePlayer, posePortrait } from '../src/view/players.js';
 import { loadModels } from '../src/view/model.js';
+import { highFive } from '../src/view/choque.js';
+import { LAMENTOS } from '../src/view/moves.js';
 import { ROSTER, TEAM_KITS } from '../src/roster.js';
 
 await loadModels(ROSTER, { base: '../', light: new URLSearchParams(location.search).has('liviano') });
@@ -83,7 +87,7 @@ for (const { v, s, still } of list) {
 }
 
 const camera = new THREE.PerspectiveCamera(face ? 20 : 27, 1, 0.1, 100);
-function draw() {
+let draw = () => {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   if (face) { camera.position.set(0, 1.72, 4.6); camera.lookAt(0, 1.62, 0); }
@@ -91,28 +95,84 @@ function draw() {
   else { camera.position.set(0, 1.7, Math.max(6.6, 14.5 / camera.aspect)); camera.lookAt(0, 0.95, 0); }
   camera.updateProjectionMatrix();
   renderer.render(scene, camera);
-}
-addEventListener('resize', draw);
+};
+addEventListener('resize', () => draw());
 draw();
 
 if (party) {
-  const SAD = ['mano a la cabeza', 'hombros caídos', 'mira la pala'];   // en el orden de LAMENTOS, en moves.js
-  document.getElementById('info').textContent = ROSTER.map((p, i) => `${p.name}: ${sad ? SAD[i % 3] : p.festejo}`).join('  ·  ');
-  const clock = new THREE.Clock(), game = { state: 'point', timer: 0, pointNo: 0, last: { winner: sad ? 1 : 0, info: { game: !sad } } };
-  for (const { v, s } of list) {   // cada uno en su lugar, de frente a la cámara: un game se festeja mirando hacia -z
-    const spot = new THREE.Group();
-    spot.position.x = s.x;
-    spot.rotation.y = sad ? 0 : Math.PI;
-    spot.add(v.root);
-    scene.add(spot);
-  }
+  const query = new URLSearchParams(location.search);
+  const only = query.get('jugador'), turned = query.get('ver') === 'costado', frozen = Number(query.get('t')) || 0;
+  const gesto = Number(query.get('gesto')) || 0;
+  for (const { v } of list) v.root.removeFromParent();
+
+  // Quiénes se muestran: en los lamentos, uno por gesto; en los festejos, Paloma y su compañero van juntos al final
+  let cast = list.map(({ v }, i) => ({ v, p: ROSTER[i], gesture: gesto ? gesto - 1 : i }));
+  if (sad && !gesto) cast = cast.slice(0, LAMENTOS.length);
+  const mate = ROSTER.findIndex(p => p.id === 'tincho'), lead = ROSTER.findIndex(p => p.festejo === 'choque');
+  const pair = sad ? [] : [cast[lead], cast[mate]];
+  if (!sad) cast = [...cast.filter(c => !pair.includes(c)), ...pair];
+  if (only) cast = pair.some(c => c.p.id === only) ? pair : cast.filter(c => c.p.id === only);
+  document.getElementById('info').textContent = cast.map((c, i) => `${c.p.name}: ${sad ? LAMENTOS[c.gesture % LAMENTOS.length].name
+    : pair.includes(c) ? (c === pair[0] ? 'choque los 5' : 'su compañero') : c.p.festejo}`).join('  ·  ');
+
+  // Los festejos se miran desde -z, como en el partido (un game se festeja mirando para ahí)
+  const gap = 1.1, width = cast.length - 1 + (!sad && !only ? 1 : 0);
+  cast.forEach((c, i) => {
+    c.x = sad ? (i - width / 2) * gap : (width / 2 - i - (!sad && !only && pair.includes(c) ? 1 : 0)) * gap;
+    scene.add(c.v.root);
+    if (sad) {
+      const spot = new THREE.Group();
+      spot.position.x = c.x;
+      spot.rotation.y = turned ? Math.PI / 2 : 0;
+      spot.add(c.v.root);
+      scene.add(spot);
+    }
+  });
+  const Z = sad ? 0 : -2;
+  if (!sad) { sun.position.set(3, 5, -6); sun.target.position.set(0, 0, Z); scene.add(sun.target); }
+
+  const base = { state: 'point', timer: 0, pointNo: 0, singles: false, last: { winner: sad ? 1 : 0, info: { game: !sad } } };
+  let game, duo;
+  const restart = () => {
+    game = { ...base };
+    if (pair.length && cast.includes(pair[0])) {   // los dos del choque arrancan separados
+      const x = pair.reduce((sum, c) => sum + c.x, 0) / 2;
+      duo = { ...base, last: game.last, players: [{ id: 0, team: 0, x: x + 1.3, z: Z - 0.4, yaw: 0 }, { id: 1, team: 0, x: x - 1.3, z: Z + 0.4, yaw: 0 }] };
+      pair[0].v.festejo = 'choque';
+    }
+  };
   const step = dt => {
     game.timer += dt;
-    if (sad && game.timer > 2.6) game.timer = 0;   // en el partido duran unos 2 segundos: se repiten
-    list.forEach(({ v, s }, id) => animatePlayer(v, { ...s, id, team: 0, x: 0, z: 0, vx: 0, yaw: sad ? 0 : Math.PI, swing: null }, dt, game));
+    if (!frozen && game.timer > (sad ? 4 : 7)) restart();   // se repiten
+    let views = [];
+    if (duo) {
+      duo.timer = game.timer;
+      views = pair.map(c => c.v);
+      highFive(views, duo, dt);
+    }
+    cast.forEach((c, id) => {
+      const inDuo = duo && pair.includes(c), p = inDuo ? duo.players[pair.indexOf(c)] : { id, team: 0, x: sad ? 0 : c.x, z: Z, yaw: 0 };
+      if (sad) { c.v.lament = c.gesture; c.v.sad = true; }
+      animatePlayer(c.v, c.v.actor ?? { vx: 0, vz: 0, swing: null, ...p }, dt, inDuo ? duo : game);
+    });
   };
-  for (let i = 0; i < 90; i++) step(1 / 60);
-  renderer.setAnimationLoop(() => { step(Math.min(clock.getDelta(), 0.05)); renderer.render(scene, camera); });
+  restart();
+  for (let i = 0; i < 60 * (frozen || 1.5); i++) step(1 / 60);
+
+  const size = Math.max(sad ? 1.2 : 1.8, width + 1.4), angle = turned && !sad ? 0.95 : 0;
+  draw = () => {
+    renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth / innerHeight;
+    const far = Math.max(only ? 4 : 5, size * 2.2 / camera.aspect), side = sad ? 1 : -1;
+    const x = only && !sad ? (cast[0].v.root.position.x + cast.at(-1).v.root.position.x) / 2 : 0;
+    camera.position.set(x + Math.sin(angle) * far, 1.6, Z + side * Math.cos(angle) * far);
+    camera.lookAt(x, 0.95, Z);
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+  };
+  draw();
+  const clock = new THREE.Clock();
+  if (!frozen) renderer.setAnimationLoop(() => { step(Math.min(clock.getDelta(), 0.05)); draw(); });
 }
 </script>
 </body>

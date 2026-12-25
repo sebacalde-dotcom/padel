@@ -10,7 +10,8 @@
 // La dificultad del partido sale de quién juega en cada pareja.
 
 // height: altura real en metros (si falta, se usa DEFAULT_HEIGHT).
-// festejo: el que hace al ganar un game o el partido (las opciones están en src/view/moves.js).
+// festejo: el que hace al ganar un game o el partido. Las opciones están en src/view/moves.js, más 'choque'
+//   (choque los 5 con el compañero, ver src/view/choque.js; en 1 contra 1 hace 'musculo').
 export const DEFAULT_HEIGHT = 1.72;
 
 export const ROSTER = [
@@ -36,7 +37,7 @@ export const ROSTER = [
     },
   },
   {
-    id: 'paloma', name: 'Paloma', height: 1.66, festejo: 'musculo', accent: 0x7a8b45,
+    id: 'paloma', name: 'Paloma', height: 1.66, festejo: 'choque', accent: 0x7a8b45,
     stats: { velocidad: 2, potencia: 4, precision: 4 },
     look: {
       model: 'paloma',
