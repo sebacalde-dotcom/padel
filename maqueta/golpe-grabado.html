@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Golpes: antes y ahora</title>
+<style>
+  body { margin: 0; background: #14324a; color: #fff; font: 600 16px sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  .name { position: absolute; top: 14px; width: 50vw; text-align: center; font-size: 20px; text-shadow: 0 2px 6px #0008; }
+  .name small { display: block; font-size: 14px; font-weight: 400; }
+  #new { left: 50vw; }
+  .bars { position: absolute; bottom: 30px; width: 100%; display: flex; flex-direction: column; gap: 6px; }
+  .bar { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border: 2px solid #fff8; border-radius: 99px; background: #0d2233cc; color: #fff; cursor: pointer; }
+  button[aria-pressed=true] { background: #d4ff3f; color: #10202c; border-color: #d4ff3f; }
+  #credit { position: absolute; bottom: 8px; width: 100%; margin: 0; text-align: center; font-size: 12px; font-weight: 400; opacity: .8; }
+  #credit a { color: inherit; }
+  #info { position: absolute; top: 45%; width: 100%; text-align: center; }
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="name">Antes<small>hecha a mano, pose por pose</small></div>
+<div class="name" id="new">Ahora<small>con lo grabado de un tenista, como en el juego</small></div>
+<p id="info">Cargando…</p>
+<div class="bars">
+  <div class="bar" role="group" aria-label="Golpe">
+    <button data-golpe="derecha">Derecha</button>
+    <button data-golpe="reves">Revés</button>
+    <button data-golpe="volea-derecha">Volea de derecha</button>
+    <button data-golpe="volea-reves">Volea de revés</button>
+    <button data-golpe="remate">Remate</button>
+  </div>
+  <div class="bar" role="group" aria-label="Pelota">
+    <button data-pelota="comoda">Pelota cómoda</button>
+    <button data-pelota="baja">Baja</button>
+    <button data-pelota="alta">Alta</button>
+    <button data-pelota="lejos">Lejos</button>
+  </div>
+  <div class="bar" role="group" aria-label="Vista">
+    <button id="slow" aria-pressed="false">Cámara lenta</button>
+    <button data-view="frente">De frente</button>
+    <button data-view="costado">De costado</button>
+    <button data-view="juego">Como en el juego</button>
+  </div>
+</div>
+<p id="credit">Movimiento: <a href="https://github.com/jdpulgarin/Tennis-MoCap">Tennis-MoCap</a>, de Pulgarin-Giraldo y otros, adaptado · <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.es">CC BY-SA 3.0</a></p>
+<script type="module">
+// Página de prueba: los golpes sin lo grabado ("Antes") al lado de como se ven en el juego ("Ahora"). Usa el código del juego.
+// ?golpe=derecha|reves|volea-derecha|volea-reves|remate y ?pelota=comoda|baja|alta|lejos eligen el caso; ?jugador=fer cambia
+// el personaje (?liviano, la versión del celular), ?t=0 congela en ese segundo (0 es el impacto) y ?ver=costado elige la cámara.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { makePlayer, animatePlayer } from '../src/view/players.js';
+import { loadClips, impactPoint } from '../src/view/clips.js';
+import { loadModels } from '../src/view/model.js';
+import { ROSTER, TEAM_KITS } from '../src/roster.js';
+
+const params = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const player = ROSTER.find(p => p.id === params.get('jugador')) ?? ROSTER.find(p => p.id === 'jochi');
+const FROM = -1.5, TO = 1.5;   // segundos de cada vuelta, con el impacto en 0
+const clamp = THREE.MathUtils.clamp;
+// z: dónde está parado (cerca de la red es volea)
+const GOLPES = {
+  derecha: { kind: 'golpe', side: 'derecha', z: -7 }, reves: { kind: 'golpe', side: 'reves', z: -7 },
+  'volea-derecha': { kind: 'golpe', side: 'derecha', z: -3 }, 'volea-reves': { kind: 'golpe', side: 'reves', z: -3 },
+  remate: { kind: 'remate', side: 'derecha', z: -4 },
+};
+const PELOTAS = ['comoda', 'baja', 'alta', 'lejos'];
+
+async function start() {
+  await Promise.all([loadClips({ base: '../' }), loadModels([player], { base: '../', light: params.has('liviano') })]);
+  const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x2f6fd0);
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.35;
+  scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x6b4a3a, 1.1));
+  const sun = new THREE.DirectionalLight(0xffe2b8, 3);
+  sun.position.set(-3, 6, 4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
+  sun.shadow.normalBias = 0.01;
+  scene.add(sun);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x2f6fd0, roughness: 1 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor, new THREE.GridHelper(60, 60, 0xffffff, 0x5b93e6));
+
+  const make = () => {
+    const v = makePlayer(player.look, TEAM_KITS[0], player.height);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.033, 20, 14), new THREE.MeshStandardMaterial({ color: 0xe8ff3a, emissive: 0x667700 }));
+    ball.castShadow = true;
+    const group = new THREE.Group();
+    group.add(v.root, ball);
+    scene.add(group);
+    return { v, group, ball };
+  };
+  const old = make(), fresh = make();
+  old.v.noClips = true;   // el de "Antes" no usa lo grabado
+
+  let golpe = params.get('golpe'), pelota = params.get('pelota'), shot, hit;
+  const choose = (nextGolpe = golpe, nextPelota = pelota) => {
+    golpe = GOLPES[nextGolpe] ? nextGolpe : 'derecha';
+    pelota = PELOTAS.includes(nextPelota) ? nextPelota : 'comoda';
+    shot = GOLPES[golpe];
+    // La cómoda va justo donde le pegó el tenista; las otras, corridas desde ahí
+    hit = impactPoint(fresh.v, golpe).clone().multiplyScalar(fresh.v.root.scale.x);
+    hit.z += shot.z;
+    const high = shot.kind === 'remate';
+    if (pelota === 'baja') hit.y = high ? 1.7 : 0.3;
+    if (pelota === 'alta') hit.y = high ? 2.75 : 1.85;
+    if (pelota === 'lejos') { hit.x += 0.55 * (Math.sign(hit.x) || -1); hit.z += 0.25; }
+    floor.position.z = shot.z;
+    sun.position.set(-3, 6, 4 + shot.z); sun.target.position.set(0, 0, shot.z); sun.target.updateMatrixWorld();
+    for (const b of document.querySelectorAll('[data-golpe]')) b.setAttribute('aria-pressed', b.dataset.golpe === golpe);
+    for (const b of document.querySelectorAll('[data-pelota]')) b.setAttribute('aria-pressed', b.dataset.pelota === pelota);
+    window.prueba && (window.prueba.hit = hit);
+  };
+  const ballAt = (t, out) => {   // pica adelante, llega y se va
+    if (t > 0) return out.set(hit.x + 1.2 * t, hit.y + 5 * t - 4.9 * t * t, hit.z + 13 * t);
+    const T = 0.42, s = -t, vy = (hit.y - 0.033 + 4.9 * T * T) / T;   // velocidad al salir del pique
+    if (s < T) { const u = T - s; return out.set(hit.x + s * 0.3, 0.033 + vy * u - 4.9 * u * u, hit.z + 7 * s); }
+    const u = s - T; return out.set(hit.x + s * 0.3, 0.033 + 4 * u - 4.9 * u * u + 1.5 * u, hit.z + 7 * T + 9 * u);
+  };
+
+  let time = FROM, slow = params.has('lenta'), view = params.get('ver') ?? 'frente';
+  const frozen = params.has('t') ? clamp(Number(params.get('t')) || 0, FROM, TO) : null;
+  // Los mismos datos que manda el partido (game.js): antes del impacto, la preparación; después, el golpe
+  const show = (t, dt) => {
+    for (const o of [old, fresh]) {
+      ballAt(t, o.ball.position); o.ball.visible = o.ball.position.y > 0;
+      const at = { x: hit.x, y: hit.y, z: hit.z };
+      const prep = t < 0 && t > -0.75 ? { kind: shot.kind, side: shot.side, t: -t, ...at } : null;
+      const swing = t >= 0 && t < 0.6 ? { kind: shot.kind, side: shot.side, t: t + 0.15, at } : null;
+      animatePlayer(o.v, { x: 0, z: shot.z, vx: 0, vz: 0, yaw: 0, prep, swing }, dt, { state: 'prueba', ball: o.ball.position });
+    }
+  };
+  // Hasta el segundo pedido se avanza de a poco, porque las animaciones dependen de lo anterior
+  const warm = to => { show(FROM, 0); for (let t = FROM + 1 / 60; t < to; t += 1 / 60) show(t, 1 / 60); show(to, 1 / 60); };
+
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+  const views = { frente: [[-0.5, 1.5, 6.2], [0, 0.9, 0]], costado: [[-6.2, 1.4, 0.4], [0, 0.9, 0.1]], juego: [[0.3, 2.6, -5.6], [0, 0.9, 0.6]] };
+  const draw = () => {
+    const w = innerWidth, h = innerHeight, half = w / 2;
+    renderer.setScissorTest(true);
+    [old, fresh].forEach((o, i) => {   // cada uno en su mitad de la pantalla
+      old.group.visible = o === old; fresh.group.visible = o === fresh;
+      renderer.setViewport(i * half, 0, half, h); renderer.setScissor(i * half, 0, half, h);
+      camera.aspect = half / h;
+      camera.fov = 2 * Math.atan(Math.tan(0.24) * Math.max(1, 0.8 / camera.aspect)) * 57.3;
+      const [from, to] = views[view] ?? views.frente;
+      camera.position.set(from[0], from[1], from[2] + shot.z); camera.lookAt(to[0], to[1] + (shot.kind === 'remate' ? 0.35 : 0), to[2] + shot.z);
+      // Se aleja un poco y sube la imagen, para que los carteles y los botones no tapen al jugador
+      camera.zoom = Math.max(0.6, 1 - 180 / h);
+      camera.setViewOffset(half, h, 0, Math.min(50, h * 0.08), half, h);
+      renderer.render(scene, camera);
+    });
+  };
+  const resize = () => { renderer.setSize(innerWidth, innerHeight, false); draw(); };
+  const mark = () => {
+    $('slow').setAttribute('aria-pressed', slow);
+    for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === view);
+  };
+  $('slow').addEventListener('click', () => { slow = !slow; mark(); });
+  for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => { view = b.dataset.view; mark(); draw(); });
+  // Al cambiar de golpe o de pelota, la vuelta empieza de nuevo (congelada, se redibuja en el mismo segundo)
+  const change = (g, p) => { choose(g, p); if (frozen !== null) warm(frozen); else { time = FROM; show(FROM, 0); } draw(); };
+  for (const b of document.querySelectorAll('[data-golpe]')) b.addEventListener('click', () => change(b.dataset.golpe, pelota));
+  for (const b of document.querySelectorAll('[data-pelota]')) b.addEventListener('click', () => change(golpe, b.dataset.pelota));
+  addEventListener('resize', resize);
+  choose();
+  show(FROM, 0);
+  mark();
+  $('info').textContent = '';
+  window.prueba = { goto: (t, nextView = view) => { view = nextView; renderer.setAnimationLoop(null); warm(t); draw(); mark(); }, choose: change, old, fresh, hit };
+  if (frozen !== null) { warm(frozen); resize(); return; }
+  resize();
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05) * (slow ? 0.2 : 1);
+    time += dt;
+    if (time > TO) { time = FROM; show(FROM, 0); }
+    else show(time, dt);
+    draw();
+  });
+}
+start().catch(() => { $('info').textContent = 'No se pudo cargar la prueba. Recargá la página.'; });
+</script>
+</body>
+</html>

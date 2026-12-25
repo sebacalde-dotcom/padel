@@ -6,6 +6,7 @@ import { GameCamera } from './view/camera.js';
 import { predict, sideOf } from './physics.js';
 import { buildCourt } from './view/court.js';
 import { loadModels } from './view/model.js';
+import { loadClips } from './view/clips.js';
 import { buildStadium } from './view/stadium.js';
 import { makePlayer, animatePlayer, disposePlayer } from './view/players.js';
 import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js';
@@ -47,6 +48,9 @@ sun.shadow.normalBias = 0.02;
 scene.add(sun);
 const court = buildCourt(scene, renderer);
 const stadium = buildStadium(scene);
+
+// Los golpes grabados (son livianos). No se espera a que lleguen: mientras tanto, o si fallan, van las poses de moves.js
+loadClips();
 
 const game = new Game({ demo });
 let views = [], lineup = [];
