@@ -1,11 +1,11 @@
 // Modo sin conexión: guarda la app (y Three.js la primera vez que se baja).
 // Primero intenta la red, así se ven los cambios; si no hay conexión usa lo guardado.
-const CACHE = 'padel-v18';
+const CACHE = 'padel-v19';
 // Los modelos de modelos/ no van acá: pesan, y se guardan solos la primera vez que se usan
 const APP = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'src/main.js', 'src/game.js', 'src/physics.js', 'src/shots.js', 'src/rules.js', 'src/ai.js',
-  'src/input.js', 'src/hud.js', 'src/sound.js', 'src/menu.js', 'src/roster.js',
+  'src/input.js', 'src/device.js', 'src/hud.js', 'src/sound.js', 'src/menu.js', 'src/roster.js',
   'src/view/court.js', 'src/view/stadium.js', 'src/view/camera.js', 'src/view/players.js', 'src/view/moves.js', 'src/view/hands.js', 'src/view/choque.js', 'src/view/ball.js', 'src/view/character.js', 'src/view/model.js', 'src/view/clips.js', 'src/view/intro.js', 'src/errors.js',
   'movimientos/derecha.json', 'movimientos/reves.json', 'movimientos/volea-derecha.json', 'movimientos/volea-reves.json', 'movimientos/remate.json',
   'retratos/pajaro.webp', 'retratos/jochi.webp', 'retratos/paloma.webp', 'retratos/fer.webp', 'retratos/tincho.webp', 'retratos/gato.webp',

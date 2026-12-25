@@ -1,6 +1,6 @@
 // Marcador, mensajes y pantallas de inicio, pausa y fin del partido.
+import { device } from './device.js';
 const $ = id => document.getElementById(id);
-const touch = matchMedia('(pointer: coarse)').matches;
 
 export class Hud {
   constructor() {
@@ -9,12 +9,18 @@ export class Hud {
     this.serve = [$('serve0'), $('serve1')];
     this.screens = { intro: $('introScreen'), select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen') };
     this.msgTimer = null;
-    document.body.classList.toggle('touch', touch);
+    this.controls();
     this.current = null;                                  // la pantalla visible (null: se está jugando)
     this.buttons = [...document.querySelectorAll('.btn')];
     this.circles = null;                                  // dónde está cada botón de golpe; se mide una vez
     addEventListener('resize', () => { this.circles = null; });
     addEventListener('keydown', e => this.menuKey(e), true);   // antes que los controles del juego
+  }
+
+  // Muestra los controles que van: palanca y botones en el celular, ayudas de teclado en la compu
+  controls() {
+    document.body.classList.toggle('touch', device.touch);
+    this.circles = null;
   }
 
   // Nombres en el marcador: una pareja por lado, o un jugador en 1 contra 1
@@ -61,7 +67,7 @@ export class Hud {
     $('tag').style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
   }
 
-  orientation(portrait) { $('rotate').hidden = !(portrait && touch); }
+  orientation(portrait) { $('rotate').hidden = !(portrait && device.touch); }
 
   // boxes: rectángulos en pantalla de los jugadores y la pelota. El botón que tapa alguno se trasluce.
   cover(boxes) {
@@ -97,7 +103,7 @@ export class Hud {
   }
 
   // En el celular no se pone solo: quedaría marcado un botón sin que nadie lo pida
-  focus(el) { if (!touch) el?.focus(); }
+  focus(el) { if (!device.touch) el?.focus(); }
 
   // Teclado en las pantallas: flechas o WASD para moverse, Enter o espacio para elegir y Escape para volver.
   // Lo que se usa acá no les llega a los controles del juego.

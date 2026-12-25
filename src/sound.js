@@ -21,7 +21,8 @@ export class Sound {
   unlock() {
     try {
       this.ctx ??= new AudioContext();
-      this.ctx.resume();
+      // Si el celular no puede encender el sonido (una llamada, otra app), se juega sin sonido
+      this.ctx.resume().catch(() => {});
       if (!this.noise) {
         const len = Math.floor(this.ctx.sampleRate * 0.2);
         this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);

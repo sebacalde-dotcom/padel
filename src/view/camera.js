@@ -55,10 +55,7 @@ class Smooth {
 export class GameCamera {
   constructor(mode = 'principal', phone = false) {
     this.mode = mode;
-    this.phone = phone;
-    const table = extra => Object.fromEntries(Object.entries(CAMERAS).map(([id, c]) => [id, { ...c, ...(phone && extra[id]) }]));
-    this.table = table(PHONE);
-    this.singlesTable = table(PHONE_SINGLES);
+    this.setPhone(phone);
     this.now = { ...this.table[mode] };   // los números en uso: al cambiar de cámara van de a poco a los de la nueva
     this.from = this.now;
     this.blend = 1;
@@ -77,6 +74,18 @@ export class GameCamera {
     this.stick = null;                 // dirección y giro con que empezaste a empujar el joystick
     // Quien pidió menos movimiento en su dispositivo no tiene el giro ni la transición entre cámaras
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  // Los números de cada cámara: en el celular son otros
+  setPhone(phone) {
+    this.phone = phone;
+    const table = extra => Object.fromEntries(Object.entries(CAMERAS).map(([id, c]) => [id, { ...c, ...(phone && extra[id]) }]));
+    this.table = table(PHONE);
+    this.singlesTable = table(PHONE_SINGLES);
+    if (!this.now) return;
+    this.now = { ...this.table[this.mode] };
+    this.from = this.now;
+    this.blend = 1;
   }
 
   setMode(mode) {

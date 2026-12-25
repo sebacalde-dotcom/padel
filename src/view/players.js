@@ -47,7 +47,7 @@ export function posePortrait(v) {
 }
 
 const MAX_STEP = 0.42;                          // lo más que se corre la cadera para llegar a la pelota (m)
-const vec = new THREE.Vector3(), quat = new THREE.Quaternion(), quat2 = new THREE.Quaternion(), euler = new THREE.Euler(), shift = new THREE.Vector3();
+const vec = new THREE.Vector3(), quat = new THREE.Quaternion(), quat2 = new THREE.Quaternion(), euler = new THREE.Euler(), shift = new THREE.Vector3(), dir = new THREE.Vector3(), bent = new THREE.Quaternion();
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const ball3 = new THREE.Vector3(), sweet = new THREE.Vector3(), foot = new THREE.Vector3(), pole2 = new THREE.Vector3(), shoulderAt = new THREE.Vector3();
 const thighQ = new THREE.Quaternion(), shinQ = new THREE.Quaternion(), bodyInv = new THREE.Quaternion(), footQ = new THREE.Quaternion(), xAxis = new THREE.Vector3(1, 0, 0);

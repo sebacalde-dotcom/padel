@@ -14,6 +14,7 @@ import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js
 import { Menu, MODES } from './menu.js';
 import { BallView } from './view/ball.js';
 import { Intro } from './view/intro.js';
+import { device } from './device.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
@@ -22,11 +23,10 @@ import { Sound } from './sound.js';
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo');
 
-const touch = matchMedia('(pointer: coarse)').matches;
 const SHIFT = 18;
 
 // Los personajes tienen una versión detallada para la compu y una liviana para el celular (?liviano la fuerza)
-const light = params.has('liviano') || touch;
+const light = () => params.has('liviano') || device.touch;
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true });
 let quality = Math.min(window.devicePixelRatio, 2);
@@ -81,7 +81,7 @@ const forced = validCamera(params.get('camara'));
 function savedCamera() {
   try { return validCamera(localStorage.getItem('camara')); } catch { return null; }
 }
-const view = new GameCamera(forced ?? savedCamera() ?? 'principal', touch);
+const view = new GameCamera(forced ?? savedCamera() ?? 'principal', device.touch);
 const camera = view.three;
 const input = new Input();
 const hud = new Hud();
@@ -100,18 +100,19 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   // En el celular la cancha se corre a la izquierda (SHIFT unidades --u de style.css) y deja lugar a los botones
-  view.resize(w / h, touch ? SHIFT * Math.min(h / 100, w * 0.0055) / w : 0);
+  view.resize(w / h, device.touch ? SHIFT * Math.min(h / 100, w * 0.0055) / w : 0);
   intro?.resize(w / h);
   hud.orientation(h > w);
 }
 addEventListener('resize', resize);
 resize();
+device.onTouch = () => { view.setPhone(true); hud.controls(); resize(); };
 
 let running = demo, paused = false;
 
 function serveHint() {
   const mine = game.state === 'serve' && game.server.human;
-  hud.hint(mine ? (touch ? 'Tocá GOLPE para sacar' : 'Apretá J o espacio para sacar') : '');
+  hud.hint(mine ? (device.touch ? 'Tocá GOLPE para sacar' : 'Apretá J o espacio para sacar') : '');
 }
 
 function handleEvents() {
@@ -172,7 +173,7 @@ function draw(dt) {
     tmp.project(camera);
     hud.tag((tmp.x + 1) / 2 * innerWidth, (1 - tmp.y) / 2 * innerHeight, running && !paused);
   }
-  if (touch) hud.cover(running && !paused && !intro ? onScreen() : []);
+  if (device.touch) hud.cover(running && !paused && !intro ? onScreen() : []);
 }
 
 // Dónde se ven los jugadores y la pelota, para traslucir el botón que los tape
@@ -236,7 +237,7 @@ function start() {
   hud.show(null);
   hud.score(game.score, game.serveTeam);
   serveHint();
-  if (touch) {
+  if (device.touch) {
     document.documentElement.requestFullscreen?.()
       .then(() => screen.orientation?.lock?.('landscape'))
       .catch(() => { /* no todos los navegadores lo permiten */ });
@@ -249,7 +250,7 @@ async function choose(id) {
   sound.unlock();
   hud.play('hidden');
   hud.show('vs');
-  const ready = loadModels(players, { light });
+  const ready = loadModels(players, { light: light() });
   await menu.draw(players, ROSTER, portraits, name => sound.play(name), stopped);
   if (stopped()) return;
   hud.play('loading');
@@ -280,7 +281,7 @@ const fixed = [2, 4].includes(named.length) && named.every(Boolean) ? named : nu
 const size = MODES[params.get('modo')] ?? 4;   // la demo arranca en dobles
 const first = fixed ?? (demo ? drawLineup(ROSTER[Math.floor(Math.random() * ROSTER.length)].id, Math.random, size) : null);
 if (first) {
-  await loadModels(first, { light });
+  await loadModels(first, { light: light() });
   setLineup(first);
 }
 hud.score(game.score, game.serveTeam);
@@ -291,7 +292,7 @@ if (demo) {
 } else if (byId(params.get('elegir'))) {
   choose(params.get('elegir'));   // ?elegir=fer va directo al sorteo
 } else if (!first && (frozen || !matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-  intro = new Intro(scene, light);
+  intro = new Intro(scene, light());
   resize();
   hud.show('intro');
   addEventListener('keydown', e => {
