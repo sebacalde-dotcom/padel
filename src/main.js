@@ -13,6 +13,7 @@ import { highFive } from './view/choque.js';
 import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js';
 import { Menu, MODES } from './menu.js';
 import { BallView } from './view/ball.js';
+import { AimView } from './view/aim.js';
 import { Intro } from './view/intro.js';
 import { device } from './device.js';
 import { Input } from './input.js';
@@ -73,6 +74,7 @@ function setLineup(players) {
   hud.names(players);
 }
 const ballView = new BallView(scene);
+const aimView = new AimView(scene);
 let intro = null;   // la cinemática de entrada, mientras dura
 
 // La cámara elegida se recuerda. ?camara=principal|cerca|tv la fija (para capturas)
@@ -113,6 +115,17 @@ let running = demo, paused = false;
 function serveHint() {
   const mine = game.state === 'serve' && game.server.human;
   hud.hint(mine ? (device.touch ? 'Tocá GOLPE para sacar' : 'Apretá J o espacio para sacar') : '');
+}
+
+// Cómo se apunta, una sola vez
+function aimTip() {
+  const seen = device.touch ? 'pistaApuntar' : 'pistaPotencia';
+  try {
+    if (localStorage.getItem(seen)) return;
+    localStorage.setItem(seen, '1');
+  } catch { /* sin almacenamiento: la pista sale cada vez */ }
+  hud.tip(device.touch ? 'Deslizá GOLPE: el lado apunta, el recorrido da fuerza'
+    : 'Si te parás a la derecha de la pelota, va a la izquierda\nMantené J para pegar más fuerte');
 }
 
 function handleEvents() {
@@ -161,6 +174,8 @@ function draw(dt) {
   if (highFive(views, game, paused ? 0 : dt)) sound.play('clap');
   views.forEach((v, i) => animatePlayer(v, v.actor ?? game.players[i], dt, game));
   ballView.update(game.ball, views.length > 0 && (game.ball.active || game.state === 'serve'), dt);
+  aimView.update(game.preview(), dt);
+  hud.charge(game.charging());
   const me = game.human;
   if (!paused) view.update(game, dt, views[0]?.root.position);
   court.nearWall(view.amount.value, paused ? 0 : dt);
@@ -227,7 +242,7 @@ renderer.setAnimationLoop(() => {
 });
 
 // Pantallas
-function pause() { if (running && !paused) { paused = true; hud.show('pause'); } }
+function pause() { if (running && !paused) { paused = true; input.release(); hud.show('pause'); } }
 function resume() { paused = false; hud.show(null); }
 function start() {
   sound.unlock();
@@ -237,6 +252,7 @@ function start() {
   hud.show(null);
   hud.score(game.score, game.serveTeam);
   serveHint();
+  aimTip();
   if (device.touch) {
     document.documentElement.requestFullscreen?.()
       .then(() => screen.orientation?.lock?.('landscape'))

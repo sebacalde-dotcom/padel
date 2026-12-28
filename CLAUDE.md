@@ -17,6 +17,14 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - El equilibrio del 1v1 está en `SINGLES`, en `game.js` (velocidad, reacción, cuánto se apunta al rincón, pifias y cuánto pesa la velocidad de cada uno). No toca el 2v2.
 - En el celular el 1v1 tiene sus propios números de cámara (`PHONE_SINGLES` en `camera.js`).
 
+## Apuntar
+- La persona apreta un golpe y le pega sola cuando llega la pelota. Manda el control con el que se apretó (`source` en `Game.update`):
+  - teclado: el costado sale de dónde estás parado (a la derecha de la pelota, va a la izquierda; justo detrás, al medio; `SIDE_FULL` en `game.js`). Las flechas siempre mueven, y la ayuda no te cambia de lado. Corto o largo es al azar.
+  - celular: deslizando el botón, el ángulo elige el lugar (`aim`: arriba larga, abajo corta, costados y rincones) y el recorrido, la fuerza (`power`). Un toque sin deslizar va de costado según la palanca.
+- `game.preview()` da el óvalo que dibuja `src/view/aim.js`: usa las mismas cuentas que `hit()` (no cuenta pifias ni pelotas mal controladas). Con teclado aparece antes de apretar y prevé desde dónde le vas a pegar (`forecast`). Si cambia cómo sale un tiro, cambiar las dos cosas.
+- Con el dedo, corto y largo valen en golpe, ataque y globo; dejada y remate sólo de costado. El saque todavía no tiene ni puntería ni potencia.
+- Potencia (`src/power.js`, sólo la persona): con teclado se mantiene la tecla (menos de `TAP` es un toque; carga sólo con una pelota viniendo y llena en `FULL`); con el dedo es el recorrido del deslizamiento (`SLIDE_RANGE` en `input.js`). Sin cargar (`null`) el golpe sale como siempre. Hasta `ab.good` (según la habilidad) es zona buena; pasarse suma desvío y pifias. En la dejada es el largo y no tiene zona pasada. El anillo del botón, la barrita junto a tu jugador y el color del óvalo la muestran.
+
 ## Publicación
 - Está en GitHub Pages: https://sebacalde-dotcom.github.io/padel/ (repo público `sebacalde-dotcom/padel`, rama `main`, raíz).
 - Lo que se sube a `main` queda publicado en uno o dos minutos, así que no hay que subir cosas a medio hacer.

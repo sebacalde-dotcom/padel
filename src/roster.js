@@ -147,6 +147,7 @@ export function abilities(stats) {
     strain: 1 - 0.12 * h,           // cuánto le suma a la pifia una pelota difícil
     weak: Math.max(0, 0.13 - 0.025 * h),   // prob de que una pelota difícil le salga corta y alta
     aim: 0.55 - 0.05 * h,           // desvío típico respecto de donde apunta (m)
+    good: 0.75 + 0.04 * h,          // hasta qué potencia se puede cargar sin pasarse (sólo vos)
     width: Math.min(1, 0.96 + 0.02 * h),   // hasta dónde se anima a apuntar cerca de la línea
     clumsy: Math.max(0, 5 - habilidad),  // falta de toque: dejadas largas y globos cortos
     read: 1 - 0.1 * h,             // cuánto se equivoca al calcular dónde va la pelota (compu)

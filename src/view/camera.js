@@ -177,8 +177,8 @@ export class GameCamera {
 
   // Pasa el joystick de "como se ve en pantalla" a los ejes de la cancha.
   // Mientras lo mantenés apretado para el mismo lado seguís corriendo derecho, aunque la cámara gire.
-  // La puntería (aim) es siempre izquierda o derecha mirando a la red.
-  toCourt({ x, y, shot }) {
+  // La puntería (side y aim) es siempre mirando a la red.
+  toCourt({ x, y, ...controls }) {
     if (Math.hypot(x, y) < 0.2) {
       this.stick = null;
     } else {
@@ -188,6 +188,6 @@ export class GameCamera {
     }
     const turn = this.stick?.turn ?? this.turn.value;
     const c = Math.cos(turn), s = Math.sin(turn);
-    return { x: x * c + y * s, y: y * c - x * s, aim: x, shot };
+    return { ...controls, x: x * c + y * s, y: y * c - x * s, side: x };
   }
 }

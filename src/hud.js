@@ -1,6 +1,7 @@
 // Marcador, mensajes y pantallas de inicio, pausa y fin del partido.
 import { device } from './device.js';
 const $ = id => document.getElementById(id);
+const element = name => Object.assign(document.createElement('i'), { className: name, ariaHidden: 'true' });
 
 export class Hud {
   constructor() {
@@ -12,6 +13,9 @@ export class Hud {
     this.controls();
     this.current = null;                                  // la pantalla visible (null: se está jugando)
     this.buttons = [...document.querySelectorAll('.btn')];
+    this.rings = new Map(this.buttons.map(b => [b.dataset.shot, b.appendChild(element('charge'))]));   // la potencia
+    this.meter = $('tag').appendChild(element('meter'));
+    this.charged = '';
     this.circles = null;                                  // dónde está cada botón de golpe; se mide una vez
     addEventListener('resize', () => { this.circles = null; });
     addEventListener('keydown', e => this.menuKey(e), true);   // antes que los controles del juego
@@ -52,6 +56,14 @@ export class Hud {
     $('hint').hidden = !text;
   }
 
+  // Un consejo que se va solo
+  tip(text, ms = 7000) {
+    $('tip').textContent = text;
+    $('tip').hidden = false;
+    clearTimeout(this.tipTimer);
+    this.tipTimer = setTimeout(() => { $('tip').hidden = true; }, ms);
+  }
+
   // El botón dice qué cámara está puesta; al cambiar, además, un aviso corto
   camera(name, announce = false) {
     $('camBtn').setAttribute('aria-label', `Cámara: ${name}. Cambiar de cámara`);
@@ -60,6 +72,22 @@ export class Hud {
     $('camName').classList.add('show');
     clearTimeout(this.camTimer);
     this.camTimer = setTimeout(() => $('camName').classList.remove('show'), 1300);
+  }
+
+  // La potencia cargada, en el anillo del botón y en la barrita de arriba de tu jugador.
+  // state: { shot, power, good, over } o null si no hay nada cargado
+  charge(state) {
+    const key = state ? `${state.shot} ${Math.round(state.power * 100)}` : '';
+    if (key === this.charged) return;
+    this.charged = key;
+    for (const [shot, ring] of this.rings) ring.classList.toggle('on', shot === state?.shot);
+    this.meter.classList.toggle('on', Boolean(state));
+    if (!state) return;
+    for (const el of [this.rings.get(state.shot), this.meter]) {
+      el.style.setProperty('--power', state.power);
+      el.style.setProperty('--good', state.good);
+      el.classList.toggle('over', state.over);
+    }
   }
 
   tag(x, y, show) {
