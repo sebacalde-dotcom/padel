@@ -15,11 +15,15 @@ const INTENT_MAX = 1.2;    // y como mucho esto, si viene una a la que llegás
 // Con teclado el costado del tiro sale de dónde estás parado: con la pelota a esta distancia (m) a un lado, va bien esquinado
 const SIDE_FULL = 0.8;
 const STAND_BACK = 0.25;   // la ayuda te deja un poco más atrás que la pelota (m)
-const LOOK_AHEAD = 0.25;   // el óvalo supone que seguís corriendo igual este rato (s) antes de frenar
 const DRAG_SMOOTH = 0.06;  // cuánto demora (s) la puntería en alcanzar al dedo
 const AIM_DEPTH = [3.5, 8.8];                        // apuntando: de la más corta a la más larga (m desde la red)
 const AIMED_DEPTH = ['golpe', 'ataque', 'globo'];    // golpes en los que se elige lo corto o largo
 const SMASH_DEPTH = [2, 5.2];                        // dónde puede picar un remate
+// Saque con teclado: te movés de costado, después movés el círculo y sacás
+const SERVE_WALK = 3;                // a qué velocidad te movés antes de sacar (m/s)
+const SERVE_ROOM = [0.4, 4.5];       // entre la línea del medio y la pared (m desde el medio)
+const SERVE_AIM_SPEED = 3.2;         // a qué velocidad va el círculo (m/s)
+const SERVE_AIM_DEPTH = [3, 6.7];    // de lo más corto a lo más largo que se puede apuntar (m desde la red)
 const SWING_TIME = 0.75;   // lo que dura el gesto; el impacto es a los 0.15
 // Lo que tarda de más el rival en leer cada golpe (s): el remate sorprende y la dejada engaña
 const SURPRISE = { remate: 0.36, dejada: 0.25 };
@@ -144,6 +148,7 @@ export class Game {
     Object.assign(this.ball, { active: false, out: false, rolling: false, vx: 0, vy: 0, vz: 0, spin: 0 });
     this.holdBall();
     this.state = 'serve';
+    this.serveAim = null;
     this.timer = 0;
     this.events.push({ type: 'serve-ready', server: server.id, team: t, second: this.faults > 0 });
   }
@@ -160,17 +165,17 @@ export class Game {
   //   aim: { x, y } a dónde apuntás con el dedo
   //   power: 0..1, cuánta fuerza lleva el deslizamiento (null: un toque)
   //   hold: con 'key', la tecla del último golpe sigue apretada (carga potencia)
+  //   walk: la dirección viene de las flechas (sólo así te movés antes de sacar)
   update(dt, input = {}) {
     this.events.length = 0;
     if (this.state === 'match') return;
-    this.source = input.source;
     this.timer += dt;
     this.hitClock += dt;
     const path = this.state === 'rally' && this.ball.active ? predict(this.ball) : null;
     this.movePlayers(dt, input, path);
     if (this.state === 'rally') this.keepApart(dt);
     this.tickSwings(dt, input);
-    if (this.state === 'serve') this.serveLogic(input);
+    if (this.state === 'serve') this.serveLogic(dt, input);
     else if (this.state === 'rally') this.tryHits();
 
     for (const e of stepBall(this.ball, dt, [], this.rand)) {
@@ -221,7 +226,11 @@ export class Game {
         }
         const coming = p.human ? humanContact : p === this.chaser[team] ? contact : null;
         p.prep = coming && this.prepare(p, coming, path);
-        if (this.state === 'serve') { p.vx = p.vz = 0; continue; }
+        if (this.state === 'serve') {
+          if (p.human && p === this.server) this.serveWalk(p, dt, input);
+          else p.vx = p.vz = 0;
+          continue;
+        }
         let wantX = 0, wantZ = 0;
         const toward = (tx, tz, max, brake = 3.5) => {
           const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
@@ -354,6 +363,10 @@ export class Game {
   // Para el anillo de la pantalla: qué golpe se está cargando, cuánto y hasta dónde llega la zona buena
   charging() {
     const p = this.human, i = p?.intent;
+    if (this.state === 'serve' && this.serveAim) {
+      const ch = charged('saque', this.serveAim.power, p.ab);
+      return ch ? { shot: 'golpe', power: ch.power, good: ch.good, over: ch.over > 0 } : null;
+    }
     const ch = i && charged(i.shot, i.power, p.ab);
     return ch ? { shot: i.shot, power: ch.power, good: ch.good, over: ch.over > 0 } : null;
   }
@@ -391,52 +404,20 @@ export class Game {
   // Hasta dónde llega con la pala
   reachOf(p) { return p.human ? HUMAN_REACH + (p.ab.reach - abilities(PROMEDIO).reach) : p.ab.reach; }
 
-  // Teclado: desde dónde le va a pegar si frenás enseguida (contando la ayuda). contact: el previsto, o null.
-  // Devuelve cuánto queda la pelota a lo ancho (dx), su altura (y) y dónde vas a estar (z); null si así no llegás
-  forecast(p, contact) {
-    const reach = this.reachOf(p), right = p.team === 0 ? -1 : 1, dt = 1 / 60;
-    let x = p.x, z = p.z, bounces = this.ref.bounces;
-    for (const b of predict(this.ball)) {
-      if (b.floor && sideOf(b.z) === p.team) bounces++;
-      if (bounces >= 2 || b.out) break;
-      if (b.t <= LOOK_AHEAD) { x += p.vx * dt; z += p.vz * dt; }
-      if (p.intent && contact && contact.t - b.t <= INTENT_TIME && Math.hypot(contact.x - x, contact.z - z) < 2.4) {
-        const spot = assistSpot(x, contact, right), dx = spot.x - x, dz = spot.z - z, d = Math.hypot(dx, dz);
-        const step = Math.min(ASSIST, d * 3.5) * dt / (d || 1);
-        x += dx * step; z += dz * step;
-      }
-      if (sideOf(b.z) !== p.team || (this.ref.serve && bounces === 0)) continue;
-      if (Math.hypot(b.x - x, b.z - z) <= reach && b.y >= 0.2 && b.y <= maxHeight(z) + 0.05) return { dx: b.x - x, y: b.y, z };
-    }
-    return null;
-  }
-
   // Dónde va a picar el golpe, para mostrarlo: centro (x, z) y cuánto se puede desviar (rx, rz).
   // Sale de las mismas cuentas que hit(). No cuenta las pifias.
-  // Con teclado aparece desde que viene una pelota tuya, así te acomodás; con el dedo, al apretar.
+  // En el peloteo sólo aparece con el dedo, al apretar; con teclado, sólo en el saque.
   preview() {
     const p = this.human;
+    if (p && this.state === 'serve' && this.serveAim) return this.servePreview(p);
     if (!p || this.state !== 'rally' || !this.ref.live || this.ref.hitter === p.team) return null;
-    const i = p.intent, keys = i ? i.keys : this.source === 'key';
-    let height, z = p.z, side;
-    if (keys) {
-      const c = p.contact?.late <= 0.25 ? p.contact : null;
-      if (!i && !(c && this.chaser[p.team] === p)) return null;
-      const right = p.team === 0 ? -1 : 1;
-      // Si donde estás no la alcanzás, se supone que te vas a acercar desde este lado
-      const at = this.forecast(p, c) ?? (c && { dx: c.x - p.x, y: c.y, z: c.z + right * STAND_BACK });
-      if (!at) return null;
-      ({ y: height, z } = at);
-      side = sideFrom(at.dx);
-    } else {
-      if (!i) return null;
-      height = p.prep?.y ?? this.ball.y;
-      side = i.aim ? -i.aim.x : i.side;
-    }
-    const wanted = i?.shot ?? 'golpe';
+    const i = p.intent;
+    if (!i || i.keys) return null;
+    const z = p.z, height = p.prep?.y ?? this.ball.y, side = i.aim ? -i.aim.x : i.side;
+    const wanted = i.shot;
     const shot = wanted === 'remate' && height < 1.6 ? 'golpe' : wanted;
     const pressure = this.pressure(p), type = this.shotType(shot, z, height, pressure);
-    const ch = charged(shot, i?.power ?? null, p.ab), aimed = Boolean(i?.aim) && AIMED_DEPTH.includes(type);
+    const ch = charged(shot, i.power, p.ab), aimed = Boolean(i.aim) && AIMED_DEPTH.includes(type);
     const wild = p.ab.aim * (1 + pressure) * (ch?.wild ?? 1);
     let depth, range = 0;
     if (aimed) {
@@ -570,21 +551,96 @@ export class Game {
     this.events.push({ type: 'hit', player: p.id, team: p.team, shot, x: b.x, y: b.y, z: b.z });
   }
 
-  serveLogic(input) {
+  // Antes de sacar, las flechas te mueven de costado dentro de tu lado. Eligiendo dónde sacar, te quedás quieto
+  serveWalk(p, dt, input) {
+    const want = input.walk && !this.serveAim ? -(input.side ?? input.x ?? 0) * SERVE_WALK : 0;
+    p.vx += clamp(want - p.vx, -28 * dt, 28 * dt);
+    p.vz = 0;
+    const half = this.pointNo % 2 === 0 ? -1 : 1;   // la persona es del equipo 0: su derecha es x < 0
+    const x = half * clamp(half * (p.x + p.vx * dt), ...SERVE_ROOM);
+    if (Math.abs(x - p.x) < Math.abs(p.vx * dt) - 1e-6) p.vx = 0;   // llegó al límite
+    p.x = x;
+  }
+
+  // Saque con teclado: el primer golpe muestra el círculo, las flechas lo mueven y el segundo saca al soltar
+  aimServe(dt, input) {
+    const box = this.box, pressed = input.shot && this.timer >= 0.4;
+    if (!this.serveAim) {
+      if (!pressed) return;
+      this.serveAim = { x: (box.x0 + box.x1) / 2, z: 5.3, charge: null, power: null };
+      this.events.push({ type: 'serve-aim' });
+      return;
+    }
+    const a = this.serveAim;
+    a.x = clamp(a.x - (input.x || 0) * SERVE_AIM_SPEED * dt, box.x0 + 0.3, box.x1 - 0.3);
+    a.z = clamp(a.z + (input.y || 0) * SERVE_AIM_SPEED * dt, ...SERVE_AIM_DEPTH);
+    if (pressed) a.charge = 0;
+    if (a.charge === null) return;
+    if (input.hold) {
+      a.charge += dt;
+      a.power = keyPower(a.charge);
+      return;
+    }
+    const s = this.server, rand = this.rand, ch = charged('saque', a.power, s.ab), wild = this.serveWild(s, ch);
+    let x = a.x + gauss(rand) * wild.x, z = a.z + gauss(rand) * wild.z;
+    if (ch && rand() < ch.extra) z = 7.6 + rand();   // se pasó de fuerza: se va larga
+    this.launchServe(this.serveShot(s, x, z, ch, rand()));
+  }
+
+  // Cuánto se puede desviar el saque apuntado (m)
+  serveWild(s, ch) {
+    const k = ch?.wild ?? 1;
+    return { x: 0.35 * k, z: s.ab.aim * 0.6 * k };
+  }
+
+  serveShot(s, x, z, ch, k) {
+    return solveShot('saque', { ...this.ball, y: 0.85 }, { x, y: R, z }, ch ? 0.5 : k, s.ab.power * (ch?.speed ?? 1));
+  }
+
+  // El círculo del saque: dónde va a picar. Rojo si te pasaste de fuerza o si después del pique va a la malla (es falta)
+  servePreview(s) {
+    const a = this.serveAim, ch = charged('saque', a.power, s.ab), wild = this.serveWild(s, ch);
+    const key = [a.x, a.z, a.power].join();
+    if (a.key !== key) {
+      a.key = key;
+      a.mesh = this.hitsMesh({ ...this.ball, ...this.serveShot(s, a.x, a.z, ch, 0.5), y: 0.85, active: true, out: false, rolling: false });
+    }
+    const heat = a.mesh || ch?.over > 0 ? 'over' : ch ? 'good' : null;
+    return { x: a.x, z: a.z, rx: wild.x, rz: wild.z, ...(heat && { heat }) };
+  }
+
+  // ¿Esa pelota pica una vez y toca la malla antes del segundo pique?
+  hitsMesh(ball) {
+    for (let t = 0, bounces = 0; t < 3; t += 1 / 60) {
+      for (const e of stepBall(ball, 1 / 60, [], () => 0.5)) {
+        if (e.type === 'wall') return !e.glass;
+        if (e.type === 'out' || (e.type === 'floor' && ++bounces === 2)) return false;
+      }
+    }
+    return false;
+  }
+
+  serveLogic(dt, input) {
     const s = this.server;
     this.holdBall();
+    if (s.human && (this.serveAim || input.source === 'key')) return this.aimServe(dt, input);
     const go = s.human ? Boolean(input.shot) : this.timer > 1.2;
     if (!go || this.timer < 0.4) return;
-    const box = this.box, rand = this.rand, b = this.ball;
+    const box = this.box, rand = this.rand;
     const aim = s.human ? -(input.side ?? input.x ?? 0) : (rand() - 0.5) * 1.6;
     const tx = clamp((box.x0 + box.x1) / 2 + aim * 1.4 + gauss(rand) * 0.35, box.x0 + 0.35, box.x1 - 0.35);
     // De vez en cuando el saque se va largo: más seguido si el que saca es menos preciso
     const largo = !s.human && rand() < s.ab.risk * 1.6;
     const tz = Math.sign(box.z0 + box.z1) * (largo ? 7.6 : clamp(4.4 + rand() * 1.9 + gauss(rand) * s.ab.aim * 0.6, 1.5, 6.9));
-    Object.assign(b, { y: 0.85, active: true, out: false, rolling: false });
-    const v = solveShot('saque', b, { x: tx, y: R, z: tz }, rand(), s.ab.power);
-    Object.assign(b, { vx: v.vx, vy: v.vy, vz: v.vz, spin: v.spin });
-    this.ref.startServe(s.team, box);
+    this.launchServe(this.serveShot(s, tx, tz, null, rand()));
+  }
+
+  // Sale el saque con la velocidad v
+  launchServe(v) {
+    const s = this.server, b = this.ball;
+    Object.assign(b, { y: 0.85, active: true, out: false, rolling: false, vx: v.vx, vy: v.vy, vz: v.vz, spin: v.spin });
+    this.serveAim = null;
+    this.ref.startServe(s.team, this.box);
     s.swing = { kind: 'saque', t: 0.15, side: 'derecha', at: { x: b.x, y: b.y, z: b.z } };
     this.hitClock = 0;
     for (const q of this.players) q.wrongFoot = false;

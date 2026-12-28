@@ -112,9 +112,12 @@ device.onTouch = () => { view.setPhone(true); hud.controls(); resize(); };
 
 let running = demo, paused = false;
 
+let toMesh = false;   // ¿el saque que estás apuntando va a la malla?
 function serveHint() {
   const mine = game.state === 'serve' && game.server.human;
-  hud.hint(mine ? (device.touch ? 'Tocá GOLPE para sacar' : 'Apretá J o espacio para sacar') : '');
+  hud.hint(!mine ? '' : device.touch ? 'Tocá GOLPE para sacar'
+    : game.serveAim && toMesh ? 'Ahí va a la malla y es falta: corré el círculo'
+    : game.serveAim ? 'Flechas: mové el círculo · J: sacar (mantené para más fuerte)' : 'Flechas: movete de costado · J: elegir dónde sacar');
 }
 
 // Cómo se apunta, una sola vez
@@ -151,6 +154,7 @@ function handleEvents() {
         serveHint();
         if (e.second) hud.message('Segundo saque');
         break;
+      case 'serve-aim': serveHint(); break;
       case 'point': {
         let sub = e.reason;
         if (e.info?.game) sub += e.info.team === 1 ? ' · Game rival' : game.singles ? ' · Game para vos' : ' · Game para ustedes';
@@ -175,6 +179,10 @@ function draw(dt) {
   views.forEach((v, i) => animatePlayer(v, v.actor ?? game.players[i], dt, game));
   ballView.update(game.ball, views.length > 0 && (game.ball.active || game.state === 'serve'), dt);
   aimView.update(game.preview(), dt);
+  if (toMesh !== Boolean(game.serveAim?.mesh)) {
+    toMesh = !toMesh;
+    if (game.serveAim) serveHint();
+  }
   hud.charge(game.charging());
   const me = game.human;
   if (!paused) view.update(game, dt, views[0]?.root.position);
@@ -243,7 +251,11 @@ renderer.setAnimationLoop(() => {
 
 // Pantallas
 function pause() { if (running && !paused) { paused = true; input.release(); hud.show('pause'); } }
-function resume() { paused = false; hud.show(null); }
+function resume() {
+  if (game.serveAim) game.serveAim.charge = game.serveAim.power = null;   // si pausaste cargando el saque, no sale solo
+  paused = false;
+  hud.show(null);
+}
 function start() {
   sound.unlock();
   game.restart();

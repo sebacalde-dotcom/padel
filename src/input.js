@@ -112,13 +112,14 @@ export class Input {
     if (k.has('ArrowRight') || k.has('KeyD')) x = 1;
     if (k.has('ArrowUp') || k.has('KeyW')) y = 1;
     if (k.has('ArrowDown') || k.has('KeyS')) y = -1;
+    const walk = ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].some(c => k.has(c));
     const n = Math.hypot(x, y);
     if (n > 1) { x /= n; y /= n; }
     const shot = this.shot;
     this.shot = null;
     const touch = this.source === 'button';
     return {
-      x, y, shot, source: this.source,
+      x, y, walk, shot, source: this.source,
       aim: touch ? this.aim : null, power: touch ? this.power : null,
       hold: this.source === 'key' && k.has(this.shotKey),
     };
