@@ -16,20 +16,31 @@ const stats = p => `<div class="stats">${STAT_LABELS.map(([key, label]) => {
 
 export const MODES = { '1v1': 2, '2v2': 4 };   // cuántos jugadores entran a la cancha
 
-// El último modo usado se recuerda
-function savedMode() {
-  try { return localStorage.getItem('modo'); } catch { return null; }
+// El último modo usado, y si fue peloteo o torneo, se recuerdan
+function saved(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* sin almacenamiento: no se recuerda */ }
 }
 
 export class Menu {
   // onChoose(id) se llama al tocar una tarjeta. forced: modo que viene en la dirección (?modo=)
   constructor(roster, portraits, onChoose, forced = null) {
-    const saved = savedMode();
-    this.setMode(Object.hasOwn(MODES, forced) ? forced : Object.hasOwn(MODES, saved) ? saved : '2v2');
+    const last = saved('modo');
+    this.setMode(Object.hasOwn(MODES, forced) ? forced : Object.hasOwn(MODES, last) ? last : '2v2');
+    this.pending = false;   // ¿hay un torneo sin terminar?
+    this.setKind(saved('juego') === 'torneo' ? 'torneo' : 'peloteo');
+    for (const button of document.querySelectorAll('.kind')) {
+      button.addEventListener('click', () => {
+        this.setKind(button.dataset.kind);
+        save('juego', this.kind);
+      });
+    }
     for (const button of document.querySelectorAll('.mode')) {
       button.addEventListener('click', () => {
         this.setMode(button.dataset.mode);
-        try { localStorage.setItem('modo', this.mode); } catch { /* sin almacenamiento: no se recuerda */ }
+        save('modo', this.mode);
       });
     }
     for (const p of roster) {
@@ -46,6 +57,21 @@ export class Menu {
     this.mode = mode;
     for (const b of document.querySelectorAll('.mode')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   }
+
+  // 'peloteo' (un partido suelto) o 'torneo'
+  setKind(kind) {
+    this.kind = kind;
+    for (const b of document.querySelectorAll('.kind')) b.setAttribute('aria-pressed', b.dataset.kind === kind);
+    this.showResume();
+  }
+
+  // pending: hay un torneo sin terminar para seguir
+  setPending(pending) {
+    this.pending = pending;
+    this.showResume();
+  }
+
+  showResume() { $('resumeTourneyBtn').hidden = !(this.pending && this.kind === 'torneo'); }
 
   // Cuántos jugadores pide el modo elegido
   get size() { return MODES[this.mode]; }

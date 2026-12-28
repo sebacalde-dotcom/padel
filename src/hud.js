@@ -8,7 +8,8 @@ export class Hud {
     this.pts = [$('pts0'), $('pts1')];
     this.games = [$('games0'), $('games1')];
     this.serve = [$('serve0'), $('serve1')];
-    this.screens = { intro: $('introScreen'), select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen') };
+    this.screens = { intro: $('introScreen'), select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen'),
+      confirm: $('confirmScreen'), tourney: $('tourneyScreen'), champ: $('champScreen') };
     this.msgTimer = null;
     this.controls();
     this.current = null;                                  // la pantalla visible (null: se está jugando)
@@ -127,7 +128,10 @@ export class Hud {
   // El botón donde arranca el foco en cada pantalla (en el sorteo, recién cuando termina)
   firstButton() {
     if (this.current === 'select') return document.querySelector('#roster button');
-    return { pause: $('resumeBtn'), end: $('againBtn') }[this.current];
+    return {
+      pause: $('resumeBtn'), end: $('againBtn').hidden ? $('nextBtn') : $('againBtn'),
+      confirm: $('cancelBtn'), tourney: $('matchBtn'), champ: $('newBtn'),
+    }[this.current];
   }
 
   // En el celular no se pone solo: quedaría marcado un botón sin que nadie lo pida
@@ -138,7 +142,7 @@ export class Hud {
   menuKey(e) {
     const screen = this.screens[this.current];
     if (!screen || this.current === 'intro' || e.ctrlKey || e.metaKey || e.altKey) return;
-    const buttons = [...screen.querySelectorAll('button:not(:disabled)')];
+    const buttons = [...screen.querySelectorAll('button:not(:disabled)')].filter(b => !b.closest('[hidden]'));
     const at = buttons.indexOf(document.activeElement);
     const step = { ArrowLeft: -1, ArrowUp: -1, KeyA: -1, KeyW: -1, ArrowRight: 1, ArrowDown: 1, KeyD: 1, KeyS: 1 }[e.code];
     if (step) {
@@ -151,7 +155,7 @@ export class Hud {
       else if (!e.repeat) buttons[at].click();
     } else if (e.code === 'Escape' || e.code === 'KeyP') {
       if (this.current === 'pause') $('resumeBtn').click();
-      else if (this.current === 'vs' && e.code === 'Escape') $('changeBtn').click();
+      else if (e.code === 'Escape') ({ vs: $('changeBtn'), confirm: $('cancelBtn'), tourney: $('leaveBtn'), champ: $('newBtn') })[this.current]?.click();
     } else {
       return;
     }
@@ -161,11 +165,11 @@ export class Hud {
 
   // Elegir jugador tiene dos filas, los modos y las tarjetas: de costado se anda por la fila; arriba y abajo se cambia de fila
   moveSelect(buttons, at, step, vertical) {
-    const row = buttons[at].parentElement;
+    const cards = b => b.parentElement.id === 'roster';
     if (!vertical) {
-      const inRow = buttons.filter(b => b.parentElement === row);
+      const inRow = buttons.filter(b => cards(b) === cards(buttons[at]));
       inRow[(inRow.indexOf(buttons[at]) + step + inRow.length) % inRow.length].focus();
-    } else if (row.id === 'roster') {
+    } else if (cards(buttons[at])) {
       if (step < 0) document.querySelector('.mode[aria-pressed="true"]').focus();
     } else if (step > 0) {
       this.firstButton().focus();
@@ -178,6 +182,12 @@ export class Hud {
     $('menuBtn').textContent = this.singles ? 'Elegir otro' : 'Elegir otros';
     $('endScore').textContent = `${score.games[0]} - ${score.games[1]}`;
     this.show('end');
+  }
+
+  // En un partido de torneo no hay revancha ni empezar de nuevo: se vuelve a la pantalla del torneo
+  tournament(on) {
+    for (const id of ['restartBtn', 'menuBtn', 'againBtn']) $(id).hidden = on;
+    for (const id of ['quitBtn', 'nextBtn']) $(id).hidden = !on;
   }
 
   on(id, fn) { $(id).addEventListener('click', fn); }

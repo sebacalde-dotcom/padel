@@ -198,11 +198,11 @@ h1.small { font-size: calc(8 * var(--u)); }
 .card .lead { font-size: calc(3.6 * var(--u)); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--lime); opacity: 1; }
 /* 1 contra 1 o dobles: el elegido queda lleno */
 .modes { display: flex; gap: calc(2 * var(--u)); }
-.mode {
+.mode, .kind {
   min-width: calc(22 * var(--u)); min-height: max(44px, calc(7 * var(--u))); padding: 0 calc(4 * var(--u)); border-radius: 999px;
   border: 2px solid rgba(255, 255, 255, .5); font-size: calc(3.6 * var(--u)); font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
 }
-.mode[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--ink); }
+.mode[aria-pressed="true"], .kind[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--ink); }
 .roster { display: grid; grid-template-columns: repeat(6, min(calc(22 * var(--u)), 14.5vw)); gap: calc(1.6 * var(--u)); }
 .player, .mini {
   margin: 0; overflow: hidden; border-radius: calc(2 * var(--u)); border: 2px solid rgba(255, 255, 255, .18);
@@ -253,3 +253,33 @@ h1.small { font-size: calc(8 * var(--u)); }
 .stat i { flex: 1; height: calc(.8 * var(--u)); border-radius: calc(.4 * var(--u)); background: rgba(255, 255, 255, .16); }
 .stat i.on { background: var(--lime); }
 .actions { display: flex; align-items: center; gap: calc(2 * var(--u)); }
+
+/* Arriba de las tarjetas: peloteo o torneo, 1 contra 1 o dobles y, si hay uno guardado, seguir el torneo */
+.choices { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(5 * var(--u)); }
+
+/* Torneo: tablas a la izquierda y partidos a la derecha. Si no entra, se desliza el medio */
+.card.tourney { grid-template-rows: auto minmax(0, 1fr) auto auto; gap: calc(1.6 * var(--u)); width: min(96vw, calc(165 * var(--u))); max-width: none; max-height: calc(100dvh - 6 * var(--u)); }
+.tourney h2 { font-size: calc(6 * var(--u)); line-height: 1; }
+.tourney-body {
+  display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: calc(3 * var(--u)); justify-self: stretch;
+  overflow: auto; touch-action: pan-y; font-size: max(12px, calc(2.8 * var(--u))); font-weight: 600; line-height: 1.3; text-align: left;
+}
+#tables { display: grid; gap: calc(2 * var(--u)); }
+.tourney table { width: 100%; border-collapse: collapse; background: rgba(8, 12, 26, .75); }
+.tourney th, .tourney td { padding: calc(.5 * var(--u)) calc(1.1 * var(--u)); border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.tourney td, .tourney thead th + th { width: 3.2em; text-align: center; }
+.tourney thead th { color: var(--lime); letter-spacing: .08em; text-transform: uppercase; }
+.tourney th:first-child { text-align: left; }
+.tourney h3 { margin-bottom: calc(.4 * var(--u)); color: var(--lime); font-size: inherit; letter-spacing: .08em; text-transform: uppercase; }
+.tourney ul { list-style: none; margin-bottom: calc(1.2 * var(--u)); background: rgba(8, 12, 26, .75); }
+.tourney li { display: grid; grid-template-columns: 1fr 3.2em 1fr; align-items: center; padding: calc(.2 * var(--u)) calc(1.1 * var(--u)); border-bottom: 1px solid var(--line); }
+.tourney li b { text-align: center; }
+.tourney li span:first-child { text-align: right; }
+/* Lo tuyo, resaltado */
+.tourney tr.me { background: var(--lime); color: var(--ink); font-weight: 800; }
+.tourney li.me { background: rgba(212, 255, 63, .2); box-shadow: inset 3px 0 var(--lime); }
+.tourney .cta { font-size: calc(3.8 * var(--u)); }
+#champPair .mini { width: min(calc(28 * var(--u)), 22vw); }
+
+/* En el torneo, el marcador y los controles de atrás molestan para leer las tablas */
+body:has(#tourneyScreen:not([hidden]), #champScreen:not([hidden])) .hud { display: none; }

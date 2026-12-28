@@ -19,6 +19,8 @@ import { device } from './device.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
+import { GAMES, champion, create, load, lineupOf, myTeam, nextMatch, playsMine, record, simulate } from './tournament.js';
+import { renderChampion, renderTournament } from './tournament-view.js';
 
 // ?demo: juegan los cuatro solos · ?warp=8: adelanta 8 s de partido (para capturas)
 const params = new URLSearchParams(location.search);
@@ -166,6 +168,7 @@ function handleEvents() {
       }
       case 'match':
         running = false;
+        if (inCup) { record(cup, game.score.games); saveCup(); }   // se anota ya, no al tocar el botón
         hud.end(game.score);
         break;
     }
@@ -220,7 +223,7 @@ function endIntro() {
   if (!intro) return;
   intro.dispose();
   intro = null;
-  hud.show('select');
+  showSelect();
 }
 
 // Si el dispositivo no llega a unos 40 cuadros por segundo, baja de a poco la nitidez para que siga fluido
@@ -256,8 +259,17 @@ function resume() {
   paused = false;
   hud.show(null);
 }
+// En el celular, pantalla completa y acostado. Hay que pedirlo apenas se toca un botón
+function fullscreen() {
+  if (!device.touch) return;
+  document.documentElement.requestFullscreen?.()
+    .then(() => screen.orientation?.lock?.('landscape'))
+    .catch(() => { /* no todos los navegadores lo permiten */ });
+}
 function start() {
   sound.unlock();
+  game.score.target = inCup ? GAMES : 6;
+  hud.tournament(inCup);
   game.restart();
   running = true;
   paused = false;
@@ -265,15 +277,12 @@ function start() {
   hud.score(game.score, game.serveTeam);
   serveHint();
   aimTip();
-  if (device.touch) {
-    document.documentElement.requestFullscreen?.()
-      .then(() => screen.orientation?.lock?.('landscape'))
-      .catch(() => { /* no todos los navegadores lo permiten */ });
-  }
+  fullscreen();
 }
 // Elegiste jugador: se sortean los demás con el tragamonedas y, mientras, se bajan sólo los del partido
 let choice = 0;
 async function choose(id) {
+  inCup = false;
   const mine = ++choice, players = drawLineup(id, Math.random, menu.size), stopped = () => mine !== choice;   // eligió a otro mientras giraba
   sound.unlock();
   hud.play('hidden');
@@ -288,11 +297,11 @@ async function choose(id) {
   hud.play('ready');
 }
 hud.on('playBtn', start);
-hud.on('changeBtn', () => { choice++; hud.show('select'); });
+hud.on('changeBtn', () => { choice++; showSelect(); });
 hud.on('resumeBtn', resume);
 hud.on('restartBtn', start);
 hud.on('againBtn', start);
-hud.on('menuBtn', () => { running = false; hud.show('select'); });
+hud.on('menuBtn', () => { running = false; showSelect(); });
 hud.on('pauseBtn', () => (paused ? resume() : pause()));
 input.onPause = () => (paused ? resume() : pause());
 hud.on('camBtn', nextCamera);
@@ -300,7 +309,91 @@ input.onCamera = () => { if (!paused) nextCamera(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 const portraits = Object.fromEntries(ROSTER.map(p => [p.id, `retratos/${p.id}.webp`]));   // se hacen con maqueta/retratos.html
-const menu = new Menu(ROSTER, portraits, choose, params.get('modo'));   // ?modo=1v1|2v2 fija el modo
+const menu = new Menu(ROSTER, portraits, pick, params.get('modo'));   // ?modo=1v1|2v2 fija el modo
+
+// Torneo. Se guarda después de cada resultado; un partido a medio jugar arranca de cero.
+// ?torneo=1v1|2v2&elegir=fer empieza uno directo y no guarda (salvo con &guardar)
+const persist = !params.has('torneo') || params.has('guardar');
+function savedCup() {
+  try { return load(JSON.parse(localStorage.getItem('torneo'))); } catch { return null; }
+}
+function saveCup() {
+  if (!persist) return;
+  try { localStorage.setItem('torneo', JSON.stringify(cup)); } catch { /* sin almacenamiento: dura hasta recargar */ }
+}
+let cup = persist ? savedCup() : null;
+let cupRun = 0;        // cambia al salir de la pantalla: así se abandona lo que se estaba haciendo
+let inCup = false;     // el partido que se juega es del torneo
+let chosen = null;     // el jugador elegido, mientras se confirma que se pisa el torneo en curso
+const pending = () => Boolean(cup) && champion(cup) === null;
+const button = id => document.getElementById(id);
+
+function showSelect() {
+  cupRun++;
+  inCup = false;
+  menu.setPending(pending());
+  hud.show('select');
+}
+// Elegiste jugador: un partido suelto o un torneo nuevo, según lo marcado
+function pick(id) {
+  if (menu.kind !== 'torneo') return choose(id);
+  if (!pending()) return newCup(menu.mode, id);
+  chosen = id;
+  hud.show('confirm');
+}
+function newCup(mode, id) {
+  cup = create(mode, id);
+  saveCup();
+  openCup();
+}
+// La pantalla del torneo. Los partidos en los que no jugás se calculan acá, de a poco para no trabarla
+async function openCup() {
+  const mine = ++cupRun;
+  choice++;
+  running = paused = inCup = false;
+  hud.hint('');
+  if (champion(cup) === myTeam(cup)) return showChampion();
+  hud.show('tourney');
+  for (let m = nextMatch(cup); m && !playsMine(cup, m); m = nextMatch(cup)) {
+    renderTournament(cup, { busy: true });
+    const step = simulate(lineupOf(cup, m));
+    let games = null;
+    while (!games) {
+      await new Promise(done => setTimeout(done));
+      if (mine !== cupRun) return;
+      games = step(12);
+    }
+    record(cup, games);
+    saveCup();
+  }
+  renderTournament(cup);
+  hud.focus(button('matchBtn'));
+}
+async function playCupMatch() {
+  const m = nextMatch(cup);
+  if (!m) return showChampion();
+  const mine = ++cupRun, players = lineupOf(cup, m).map(byId);
+  sound.unlock();
+  fullscreen();
+  renderTournament(cup, { loading: true });
+  await loadModels(players, { light: light() });
+  if (mine !== cupRun) return;
+  setLineup(players);
+  inCup = true;
+  start();
+}
+function showChampion() {
+  renderChampion(cup, portraits);
+  hud.show('champ');
+}
+hud.on('resumeTourneyBtn', openCup);
+hud.on('cancelBtn', showSelect);
+hud.on('replaceBtn', () => newCup(menu.mode, chosen));
+hud.on('leaveBtn', showSelect);
+hud.on('matchBtn', playCupMatch);
+hud.on('quitBtn', openCup);
+hud.on('nextBtn', openCup);
+hud.on('newBtn', () => { menu.setKind('torneo'); showSelect(); });
 
 // ?equipo=fer,tincho,jochi,gato fija las parejas (vos, compañero, rivales) y ?equipo=fer,tincho arma un 1 contra 1.
 // Con un nombre mal escrito no se fija nada. Si no, con ?demo se sortean.
@@ -317,6 +410,9 @@ if (demo) {
   hud.show(null);
   const warp = Number(params.get('warp')) || 0;
   for (let i = 0; i < warp * 60; i++) game.update(1 / 60, {});
+} else if (MODES[params.get('torneo')] && byId(params.get('elegir'))) {
+  menu.setKind('torneo');
+  newCup(params.get('torneo'), params.get('elegir'));
 } else if (byId(params.get('elegir'))) {
   choose(params.get('elegir'));   // ?elegir=fer va directo al sorteo
 } else if (!first && (frozen || !matchMedia('(prefers-reduced-motion: reduce)').matches)) {
@@ -330,7 +426,7 @@ if (demo) {
   });
   sound.unlock();   // sólo suena si el navegador lo permite sin haber tocado nada
 } else {
-  hud.show('select');
+  showSelect();
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

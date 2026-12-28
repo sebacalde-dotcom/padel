@@ -17,6 +17,16 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - El equilibrio del 1v1 está en `SINGLES`, en `game.js` (velocidad, reacción, cuánto se apunta al rincón, pifias y cuánto pesa la velocidad de cada uno). No toca el 2v2.
 - En el celular el 1v1 tiene sus propios números de cámara (`PHONE_SINGLES` en `camera.js`).
 
+## Torneo
+- En la pantalla de elegir se marca "Peloteo" (partido suelto, a 6 games) o "Torneo" (partidos a 3 games; a 3-3 se define 4-3). Se recuerda (`localStorage`, clave `juego`).
+- 1v1: dos grupos de 3, semifinales (1A-2B y 1B-2A) y final. 2v2: tres parejas sorteadas, todas contra todas, y final entre las dos mejores.
+- Tabla: ganados, diferencia de games, el partido entre ellos (si los empatados son dos) y un sorteo hecho al armar el torneo.
+- `src/tournament.js` (sin DOM ni Three.js) tiene el estado y las reglas; `src/tournament-view.js`, lo que se ve, y `main.js`, el ir y venir entre pantallas.
+- Los partidos sin vos se juegan de verdad (`simulate`), de a tandas de pocos milisegundos y sólo en la pantalla del torneo.
+- Se guarda en `localStorage`, clave `torneo`, después de cada resultado; lo que no pasa `load()` se descarta.
+- `?torneo=1v1|2v2&elegir=fer` empieza uno directo sin guardar (con `&guardar`, guarda).
+- `node test/torneo.mjs` lo prueba sin pantalla. Correrlo si se toca el torneo.
+
 ## Apuntar
 - La persona apreta un golpe y le pega sola cuando llega la pelota. Manda el control con el que se apretó (`source` en `Game.update`):
   - teclado: el costado sale de dónde estás parado (a la derecha de la pelota, va a la izquierda; justo detrás, al medio; `SIDE_FULL` en `game.js`). Las flechas siempre mueven, y la ayuda no te cambia de lado. Corto o largo es al azar.
