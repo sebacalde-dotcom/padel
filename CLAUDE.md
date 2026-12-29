@@ -18,7 +18,7 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - En el celular el 1v1 tiene sus propios números de cámara (`PHONE_SINGLES` en `camera.js`).
 
 ## Torneo
-- En la pantalla de elegir se marca "Peloteo" (partido suelto, a 6 games) o "Torneo" (partidos a 3 games; a 3-3 se define 4-3). Se recuerda (`localStorage`, clave `juego`).
+- En la primera pantalla (`homeScreen`) se elige "Peloteo" (partido suelto, a 6 games) o "Torneo" (partidos a 3 games; a 3-3 se define 4-3) y, si quedó uno sin terminar, "Seguir torneo". Después viene la de elegir modo y jugador.
 - 1v1: dos grupos de 3, semifinales (1A-2B y 1B-2A) y final. 2v2: tres parejas sorteadas, todas contra todas, y final entre las dos mejores.
 - Tabla: ganados, diferencia de games, el partido entre ellos (si los empatados son dos) y un sorteo hecho al armar el torneo.
 - `src/tournament.js` (sin DOM ni Three.js) tiene el estado y las reglas; `src/tournament-view.js`, lo que se ve, y `main.js`, el ir y venir entre pantallas.
@@ -28,13 +28,10 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - `node test/torneo.mjs` lo prueba sin pantalla. Correrlo si se toca el torneo.
 
 ## Apuntar
-- La persona apreta un golpe y le pega sola cuando llega la pelota. Manda el control con el que se apretó (`source` en `Game.update`):
-  - teclado: el costado sale de dónde estás parado (a la derecha de la pelota, va a la izquierda; justo detrás, al medio; `SIDE_FULL` en `game.js`). Las flechas siempre mueven, y la ayuda no te cambia de lado. Corto o largo es al azar.
-  - celular: deslizando el botón, el ángulo elige el lugar (`aim`: arriba larga, abajo corta, costados y rincones) y el recorrido, la fuerza (`power`). Un toque sin deslizar va de costado según la palanca.
-- `game.preview()` da el óvalo que dibuja `src/view/aim.js`: usa las mismas cuentas que `hit()` (no cuenta pifias ni pelotas mal controladas). El círculo se ve sólo en el saque: en el peloteo lo sacó el usuario. Deslizando, `game.aimPath()` arma con esas cuentas la estela con flecha que dibuja `src/view/path.js`, y `Hud.swipe`, la que sigue al dedo. Las flechitas de GOLPE y un dedito animado (`Hud.teach`, hasta deslizar 4 veces) enseñan que se desliza. Si cambia cómo sale un tiro, cambiar las dos cosas.
-- Con el dedo, corto y largo valen en golpe, ataque y globo; dejada y remate sólo de costado.
-- Saque: con teclado va en dos pasos (`serveAim` en `game.js`): las flechas te mueven de costado (`serveWalk`), un golpe muestra el círculo y las flechas lo mueven, y otro golpe saca al soltar la tecla (mantenida, más fuerte). El círculo se pone rojo si te pasás de fuerza o si después del pique va a la malla, que es falta. En el celular sigue siendo un solo toque, sin círculo.
-- Potencia (`src/power.js`, sólo la persona): con teclado se mantiene la tecla (menos de `TAP` es un toque; carga sólo con una pelota viniendo y llena en `FULL`); con el dedo es el recorrido del deslizamiento (`SLIDE_RANGE` en `input.js`). Sin cargar (`null`) el golpe sale como siempre. Hasta `ab.good` (según la habilidad) es zona buena; pasarse suma desvío y pifias. En la dejada es el largo y no tiene zona pasada. El anillo del botón, la barrita junto a tu jugador y el color del óvalo la muestran.
+- Se juega igual en la compu y en el celular (probamos deslizar los botones para apuntar y al usuario no le gustó). La persona apreta un golpe y le pega sola cuando llega la pelota:
+  - el costado sale de dónde estás parado: a la derecha de la pelota, va a la izquierda; justo detrás, al medio (`SIDE_FULL` en `game.js`). La palanca o las flechas siempre mueven, y la ayuda no te cambia de lado. Corto o largo es al azar, y en el peloteo no se dibuja dónde va a picar.
+  - la potencia (`src/power.js`, sólo la persona) es cuánto se mantiene apretado (`hold`): menos de `TAP` es un toque; carga sólo con una pelota viniendo y llena en `FULL`. Sin cargar (`null`) el golpe sale como siempre. Hasta `ab.good` (según la habilidad) es zona buena; pasarse suma desvío y pifias. En la dejada es el largo y no tiene zona pasada. La muestran el anillo del botón y la barrita junto a tu jugador.
+- Tu saque va en dos pasos (`serveAim` en `game.js`): te movés de costado (`serveWalk`), un golpe muestra el círculo (`game.preview()`, lo dibuja `src/view/aim.js`), la palanca o las flechas lo mueven, y otro golpe saca al soltar (mantenido, más fuerte). El círculo se pone rojo si te pasás de fuerza o si después del pique va a la malla, que es falta.
 
 ## Publicación
 - Está en GitHub Pages: https://sebacalde-dotcom.github.io/padel/ (repo público `sebacalde-dotcom/padel`, rama `main`, raíz).
@@ -67,8 +64,8 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
   - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y luces.
   - `retratos/` tiene las imágenes de las tarjetas. Se hacen con `src/view/portraits.js`, que sólo corre en `maqueta/retratos.html`.
   - `src/menu.js` maneja las pantallas de elegir modo y jugador, y del sorteo del compañero y los rivales, que giran como un tragamonedas.
-  - El teclado en las pantallas (elegir, sorteo, pausa y final) lo maneja `Hud.menuKey`: flechas o WASD mueven el foco, Enter o espacio eligen y Escape vuelve. Esas teclas no le llegan al juego.
-  - `src/view/intro.js` es la cinemática de entrada: la pelota que pica al lado de la línea. `?intro=1.1` la congela en ese segundo, para capturas. No aparece con `?demo`, con `?elegir` ni si el dispositivo pide menos movimiento.
+  - El teclado en las pantallas (inicio, elegir, sorteo, pausa y final) lo maneja `Hud.menuKey`: flechas o WASD mueven el foco, Enter o espacio eligen y Escape vuelve. Esas teclas no le llegan al juego.
+  - `src/view/intro.js` es la cinemática de entrada: la pelota que pica al lado de la línea. `?intro=1.1` la congela en ese segundo, para capturas. No aparece con `?demo`, con `?elegir` ni si el dispositivo pide menos movimiento. Mientras carga, `introScreen` ya está a la vista con una pelota que pica (`.loading`), para que no se vea el juego vacío; los `modulepreload` de `index.html` acortan esa espera: si se suma un módulo, agregarlo ahí.
   - `src/errors.js` muestra un aviso simple si algo falla; el detalle técnico queda escondido en `<pre id="errors">`.
 - Las fotos de referencia de los amigos van en `fotos/`, que Git ignora, y nunca se suben porque el sitio es público. En el código sólo quedan rasgos.
 - `maqueta/` guarda la maqueta original con los 4 estilos gráficos (`index.html?estilo=...`). Se eligió el realista.

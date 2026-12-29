@@ -3,27 +3,19 @@ import { device } from './device.js';
 const $ = id => document.getElementById(id);
 const element = name => Object.assign(document.createElement('i'), { className: name, ariaHidden: 'true' });
 
-const LESSONS = 4;   // cuántas veces hay que deslizar para que se vaya el dedito que enseña
-const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
-
 export class Hud {
   constructor() {
     this.pts = [$('pts0'), $('pts1')];
     this.games = [$('games0'), $('games1')];
     this.serve = [$('serve0'), $('serve1')];
-    this.screens = { intro: $('introScreen'), select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen'),
+    this.screens = { intro: $('introScreen'), home: $('homeScreen'), select: $('selectScreen'), vs: $('vsScreen'), pause: $('pauseScreen'), end: $('endScreen'),
       confirm: $('confirmScreen'), tourney: $('tourneyScreen'), champ: $('champScreen') };
     this.msgTimer = null;
     this.controls();
-    this.current = null;                                  // la pantalla visible (null: se está jugando)
+    this.current = 'intro';                               // la pantalla visible (null: se está jugando)
     this.buttons = [...document.querySelectorAll('.btn')];
     this.rings = new Map(this.buttons.map(b => [b.dataset.shot, b.appendChild(element('charge'))]));   // la potencia
     this.meter = $('tag').appendChild(element('meter'));
-    this.trail = document.querySelector('.hud').appendChild(element('swipe'));   // la estela del dedo
-    const main = this.rings.get('golpe').parentElement;
-    for (const to of ['up', 'right', 'down', 'left']) main.append(element(`way ${to}`));   // flechitas: se desliza
-    main.append(element('finger'));
-    this.teach();
     this.charged = '';
     this.circles = null;                                  // dónde está cada botón de golpe; se mide una vez
     addEventListener('resize', () => { this.circles = null; });
@@ -99,31 +91,6 @@ export class Hud {
     }
   }
 
-  // La estela que sigue al dedo mientras deslizás. good: hasta qué fuerza conviene
-  swipe(s, good) {
-    this.trail.classList.toggle('on', Boolean(s));
-    if (!s) {
-      if (this.swiping) this.teach(true);
-      this.swiping = false;
-      return;
-    }
-    this.swiping = true;
-    const dx = s.toX - s.x, dy = s.toY - s.y;
-    this.trail.style.width = `${Math.hypot(dx, dy) + 44}px`;   // se asoma por delante del dedo, que la tapa
-    this.trail.style.transform = `translate(${s.x}px, ${s.y}px) rotate(${Math.atan2(dy, dx)}rad)`;
-    this.trail.classList.toggle('over', s.power > good);
-  }
-
-  // Un dedito animado enseña a deslizar GOLPE, hasta que lo hiciste unas veces
-  teach(did = false) {
-    this.swipes ??= Number(stored('deslices')) || 0;
-    if (did && this.swipes < LESSONS) {
-      this.swipes++;
-      try { localStorage.setItem('deslices', this.swipes); } catch { /* sin almacenamiento: se vuelve a mostrar */ }
-    }
-    document.body.classList.toggle('teach', this.swipes < LESSONS);
-  }
-
   tag(x, y, show) {
     $('tag').hidden = !show;
     $('tag').style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
@@ -139,6 +106,9 @@ export class Hud {
       if (see !== !!c.see) this.buttons[i].classList.toggle('see', (c.see = see));
     });
   }
+
+  // La cinemática ya se está dibujando: se va la pelota que pica mientras carga
+  loaded() { $('introScreen').classList.remove('loading'); }
 
   // Título de la cinemática
   title(on) { $('introTitle').classList.toggle('on', on); }
@@ -162,6 +132,7 @@ export class Hud {
   firstButton() {
     if (this.current === 'select') return document.querySelector('#roster button');
     return {
+      home: $('resumeTourneyBtn').hidden ? document.querySelector('.kind') : $('resumeTourneyBtn'),
       pause: $('resumeBtn'), end: $('againBtn').hidden ? $('nextBtn') : $('againBtn'),
       confirm: $('cancelBtn'), tourney: $('matchBtn'), champ: $('newBtn'),
     }[this.current];
@@ -188,7 +159,7 @@ export class Hud {
       else if (!e.repeat) buttons[at].click();
     } else if (e.code === 'Escape' || e.code === 'KeyP') {
       if (this.current === 'pause') $('resumeBtn').click();
-      else if (e.code === 'Escape') ({ vs: $('changeBtn'), confirm: $('cancelBtn'), tourney: $('leaveBtn'), champ: $('newBtn') })[this.current]?.click();
+      else if (e.code === 'Escape') ({ select: $('backBtn'), vs: $('changeBtn'), confirm: $('cancelBtn'), tourney: $('leaveBtn'), champ: $('newBtn') })[this.current]?.click();
     } else {
       return;
     }
@@ -196,7 +167,7 @@ export class Hud {
     e.stopPropagation();
   }
 
-  // Elegir jugador tiene dos filas, los modos y las tarjetas: de costado se anda por la fila; arriba y abajo se cambia de fila
+  // Elegir jugador tiene dos filas, la de los modos y las tarjetas: de costado se anda por la fila; arriba y abajo se cambia de fila
   moveSelect(buttons, at, step, vertical) {
     const cards = b => b.parentElement.id === 'roster';
     if (!vertical) {

@@ -1,6 +1,6 @@
 // El partido: jugadores, pelota, saque, turnos y tanteo.
 // No dibuja nada: main.js lo muestra en 3D y test/sim.mjs lo corre sin pantalla.
-import { R, GRAVITY, HALF_W, SERVICE_Z, netHeight, sideOf, createBall, stepBall, predict } from './physics.js';
+import { R, HALF_W, SERVICE_Z, sideOf, createBall, stepBall, predict } from './physics.js';
 import { SHOTS, solveShot, winningSmash } from './shots.js';
 import { TAP, keyPower, charged, chargedDepth, maxDepth } from './power.js';
 import { Referee, Score } from './rules.js';
@@ -12,20 +12,15 @@ const ASSIST = 2.5;        // ayuda (m/s) para acomodarse cuando apretás un gol
 // El golpe en marcha: desde que apretás hasta que le pegás
 const INTENT_TIME = 0.4;   // dura al menos esto, haya o no una pelota para pegarle
 const INTENT_MAX = 1.2;    // y como mucho esto, si viene una a la que llegás
-// Con teclado el costado del tiro sale de dónde estás parado: con la pelota a esta distancia (m) a un lado, va bien esquinado
+// El costado del tiro sale de dónde estás parado: con la pelota a esta distancia (m) a un lado, va bien esquinado
 const SIDE_FULL = 0.8;
 const STAND_BACK = 0.25;   // la ayuda te deja un poco más atrás que la pelota (m)
-const DRAG_SMOOTH = 0.06;  // cuánto demora (s) la puntería en alcanzar al dedo
-const AIM_DEPTH = [3.5, 8.8];                        // apuntando: de la más corta a la más larga (m desde la red)
-const AIMED_DEPTH = ['golpe', 'ataque', 'globo'];    // golpes en los que se elige lo corto o largo
-const SMASH_DEPTH = [2, 5.2];                        // dónde puede picar un remate
-// Saque con teclado: te movés de costado, después movés el círculo y sacás
+const SWING_TIME = 0.75;   // lo que dura el gesto; el impacto es a los 0.15
+// Tu saque: te movés de costado, después movés el círculo y sacás
 const SERVE_WALK = 3;                // a qué velocidad te movés antes de sacar (m/s)
 const SERVE_ROOM = [0.4, 4.5];       // entre la línea del medio y la pared (m desde el medio)
 const SERVE_AIM_SPEED = 3.2;         // a qué velocidad va el círculo (m/s)
 const SERVE_AIM_DEPTH = [3, 6.7];    // de lo más corto a lo más largo que se puede apuntar (m desde la red)
-const PATH_POINTS = 40;     // en cuántos puntos se parte la estela del tiro
-const SWING_TIME = 0.75;   // lo que dura el gesto; el impacto es a los 0.15
 // Lo que tarda de más el rival en leer cada golpe (s): el remate sorprende y la dejada engaña
 const SURPRISE = { remate: 0.36, dejada: 0.25 };
 const WRONG_FOOT = 0.05;   // y si la pelota va para el lado contrario al que corría
@@ -47,10 +42,10 @@ export const SINGLES = {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const gauss = rand => (rand() + rand() + rand() - 1.5) / 1.5;   // aproximadamente normal, en [-1, 1]
 
-// Teclado: parado a un lado de la pelota, va para el otro. dx: cuánto queda la pelota del jugador a lo ancho del mundo
+// Parado a un lado de la pelota, va para el otro. dx: cuánto queda la pelota del jugador a lo ancho del mundo
 const sideFrom = dx => clamp(dx / SIDE_FULL, -1, 1);
 
-// Adónde te acerca la ayuda con teclado: acomoda la profundidad y, de costado, sólo lo que falta para llegar.
+// Adónde te acerca la ayuda: acomoda la profundidad y, de costado, sólo lo que falta para llegar.
 // Así no te cambia el lado que elegiste.
 const assistSpot = (x, c, right) => ({
   x: x + Math.sign(c.x - x) * Math.max(0, Math.abs(c.x - x) - SIDE_FULL),
@@ -161,13 +156,9 @@ export class Game {
 
   // input: { x, y } para moverte (-1..1, derecha y adelante en la cancha) y shot: golpe apretado en este cuadro.
   // Opcionales, siempre mirando a la red (derecha y larga positivas):
-  //   source: con qué se apretó el golpe; con 'key' el costado sale de dónde estás parado
-  //   side: para qué lado va el golpe si no apuntás (si falta, usa x)
-  //   aim: { x, y } a dónde apuntás con el dedo
-  //   power: 0..1, cuánta fuerza lleva el deslizamiento (null: un toque)
-  //   hold: con 'key', la tecla del último golpe sigue apretada (carga potencia)
-  //   drag: hay un dedo apoyado en un botón de golpe
-  //   walk: la dirección viene de las flechas (sólo así te movés antes de sacar)
+  //   side: lo mismo que x, sin corregir por el giro de la cámara (si falta, usa x)
+  //   hold: el botón o la tecla del último golpe sigue apretado (carga potencia)
+  //   walk: hay una dirección apretada (sirve para moverte antes de sacar)
   update(dt, input = {}) {
     this.events.length = 0;
     if (this.state === 'match') return;
@@ -246,7 +237,7 @@ export class Game {
           wantZ = (input.y || 0) * p.ab.speed;
           // La ayuda es sólo sobre el final, así apretar temprano no la estira
           if (i && c && c.t <= INTENT_TIME && Math.hypot(c.x - p.x, c.z - p.z) < 2.4) {
-            const spot = i.keys ? assistSpot(p.x, c, right) : { x: c.x - right * 0.45, z: c.z + right * STAND_BACK };
+            const spot = assistSpot(p.x, c, right);
             toward(spot.x, spot.z, ASSIST);
           }
           const n = Math.hypot(wantX, wantZ);
@@ -322,27 +313,22 @@ export class Game {
     if (i && this.expired(i, input, me, dt)) i = me.intent = null;
     if (input.shot) {
       i = me.intent = {
-        shot: input.shot, age: 0, side: -(input.side ?? input.x ?? 0),
-        aim: null, goal: null,              // a dónde apuntás y hacia dónde se está corriendo eso
-        keys: input.source === 'key',
-        power: null, charge: 0, held: true,   // la fuerza, cuánto se cargó con la tecla y si sigue apretada
+        shot: input.shot, age: 0,
+        power: null, charge: 0, held: true,   // la fuerza, cuánto se cargó y si sigue apretado
       };
       // Sin pelota cerca, el gesto se ve al apretar; si viene, lo prepara el dibujo con `prep`
       if (!me.swing && !me.contact && !me.reading) me.swing = { kind: input.shot, t: 0, side: this.swingSide(me) };
     }
-    if (i) {
-      this.updateAim(i, input, dt);
-      this.updatePower(i, input, dt);
-    }
+    if (i) this.updatePower(i, input, dt);
   }
 
   // ¿Viene una pelota para tu pareja (o para vos)?
   coming(p) { return this.ref.live && this.ref.hitter !== p.team; }
 
-  // ¿Se venció el golpe en marcha? Cargando con la tecla, o ya cargado y con la pelota en camino, no
+  // ¿Se venció el golpe en marcha? Cargando, o ya cargado y con la pelota en camino, no
   expired(i, input, me, dt) {
     i.age += dt;
-    const holding = i.keys ? i.held && input.hold : input.drag;   // con el dedo apoyado, el golpe espera
+    const holding = i.held && input.hold;
     if (holding) i.age = Math.min(i.age, TAP);   // lo que dura se cuenta desde que la soltás
     if (holding || (i.power !== null && this.coming(me))) return false;
     // Sigue en marcha mientras venga una pelota a la que llegás pronto
@@ -350,12 +336,8 @@ export class Game {
     return i.age >= INTENT_MAX || (i.age >= INTENT_TIME && !soon);
   }
 
-  // Con teclado se carga manteniendo la tecla, sólo mientras viene una pelota; con el dedo, lo dice el deslizamiento
+  // Se carga manteniendo apretado, sólo mientras viene una pelota
   updatePower(i, input, dt) {
-    if (!i.keys) {
-      if (input.power != null) i.power = clamp(input.power, 0, 1);
-      return;
-    }
     i.held &&= Boolean(input.hold);
     if (!i.held || !this.coming(this.human)) return;
     i.charge += dt;
@@ -373,17 +355,6 @@ export class Game {
     return ch ? { shot: i.shot, power: ch.power, good: ch.good, over: ch.over > 0 } : null;
   }
 
-  // Mueve la puntería de a poco hacia donde está el dedo
-  updateAim(i, input, dt) {
-    const from = () => ({ x: -i.side, y: 0 });   // arranca donde iba a ir sin apuntar
-    if (input.aim) i.goal = { x: clamp(input.aim.x, -1, 1), y: clamp(input.aim.y, -1, 1) };
-    if (i.goal) {
-      i.aim ??= from();
-      const k = 1 - Math.exp(-dt / DRAG_SMOOTH);
-      for (const axis of ['x', 'y']) i.aim[axis] += (i.goal[axis] - i.aim[axis]) * k;
-    }
-  }
-
   // Cerca de la red y con la pelota a buena altura, el golpe es de ataque
   shotType(shot, z, height, pressure) {
     return shot === 'golpe' && Math.abs(z) < 5.5 && height > 0.8 && pressure < 0.7 ? 'ataque' : shot;
@@ -395,79 +366,11 @@ export class Game {
   // Cuántos metros del medio se va un tiro, antes del desvío. aim: -1..1 a lo ancho del mundo
   wide(p, aim) { return aim * p.style.ancho * this.spread * p.ab.width; }
 
-  // Apuntando: a cuántos metros de la red va. y: -1 la más corta, 0 la de siempre, 1 la más larga
-  aimedDepth(type, y, ab) {
-    const [lo, hi] = SHOTS[type].depth, mid = (lo + hi) / 2;
-    const [short, long] = type === 'globo' ? [lo, hi] : AIM_DEPTH;
-    const depth = y < 0 ? mid + y * (mid - short) : mid + y * (long - mid);
-    return type === 'globo' ? depth - 0.1 * ab.clumsy : depth;   // sin toque, el globo queda corto
-  }
-
   // Hasta dónde llega con la pala
   reachOf(p) { return p.human ? HUMAN_REACH + (p.ab.reach - abilities(PROMEDIO).reach) : p.ab.reach; }
 
-  // Dónde va a picar el golpe, para mostrarlo: centro (x, z) y cuánto se puede desviar (rx, rz).
-  // Sale de las mismas cuentas que hit(). No cuenta las pifias.
-  // En la pantalla el círculo es sólo el del saque; en el peloteo, con el dedo, de acá sale la estela (aimPath).
-  preview() {
-    const p = this.human;
-    if (p && this.state === 'serve' && this.serveAim) return this.servePreview(p);
-    if (!p || this.state !== 'rally' || !this.ref.live || this.ref.hitter === p.team) return null;
-    const i = p.intent;
-    if (!i || i.keys) return null;
-    const z = p.z, height = p.prep?.y ?? this.ball.y, side = i.aim ? -i.aim.x : i.side;
-    const wanted = i.shot;
-    const shot = wanted === 'remate' && height < 1.6 ? 'golpe' : wanted;
-    const pressure = this.pressure(p), type = this.shotType(shot, z, height, pressure);
-    const ch = charged(shot, i.power, p.ab), aimed = Boolean(i.aim) && AIMED_DEPTH.includes(type);
-    const wild = p.ab.aim * (1 + pressure) * (ch?.wild ?? 1);
-    let depth, range = 0;
-    if (aimed) {
-      depth = this.aimedDepth(type, i.aim.y, p.ab);
-    } else {
-      // Sin apuntar la profundidad es al azar: el óvalo cubre todo el rango
-      const [lo, hi] = type === 'remate' ? SMASH_DEPTH : SHOTS[type].depth;
-      depth = (lo + hi) / 2 + (type === 'dejada' ? 0.3 * p.ab.clumsy : type === 'globo' ? -0.1 * p.ab.clumsy : 0);
-      range = (hi - lo) / 2;
-    }
-    if (ch) {
-      const a = chargedDepth(type, depth - range, ch, p.ab, aimed), b = chargedDepth(type, depth + range, ch, p.ab, aimed);
-      depth = (a + b) / 2;
-      range = Math.abs(b - a) / 2;
-    }
-    return {
-      x: clamp(this.wide(p, side), -4.6, 4.6),
-      z: (p.team === 0 ? 1 : -1) * clamp(depth, 0.8, maxDepth(type, ch)),
-      rx: wild, rz: range + wild * (type === 'dejada' ? 0.35 : 0.7),
-      ...(ch && { heat: ch.over > 0 ? 'over' : 'good' }),
-      type, speed: ch?.speed ?? 1, lift: ch ? clamp(ch.power - 0.1 * p.ab.clumsy, 0, 1) : 0.5,
-    };
-  }
-
-  // Deslizando un botón: el camino que va a hacer la pelota, desde donde le vas a pegar hasta donde pica.
-  // Es un tiro sin aire ni efecto: alcanza para mostrarlo y es liviano para el celular.
-  aimPath() {
-    const p = this.human;
-    if (this.state !== 'rally' || !p?.intent?.aim) return null;
-    const to = this.preview();
-    if (!to) return null;
-    const { apex, speed } = SHOTS[to.type], from = p.prep ?? { x: p.x, y: 1, z: p.z + 0.4 }, mid = ([a, b]) => (a + b) / 2;
-    const dx = to.x - from.x, dz = to.z - from.z, fall = R - from.y;
-    let time = Math.hypot(dx, dz) / (apex ? 1 : mid(speed) * p.ab.power * to.speed);
-    if (apex) {
-      const top = Math.max(0.5, apex[0] + (apex[1] - apex[0]) * to.lift - from.y);   // más fuerza, más alto
-      time = Math.sqrt(2 * top / GRAVITY) + Math.sqrt(2 * (top - fall) / GRAVITY);
-    }
-    const height = t => from.y + (fall / time + GRAVITY * time / 2) * t - GRAVITY * t * t / 2;
-    // Si así no pasa la red, va más alta y lenta, como hace solveShot
-    const net = -from.z / dz;
-    for (let i = 0; i < 12 && height(net * time) < netHeight(from.x + dx * net) + 0.15; i++) time *= 1.1;
-    const points = Array.from({ length: PATH_POINTS }, (_, i) => {
-      const f = i / (PATH_POINTS - 1);
-      return [from.x + dx * f, height(f * time), from.z + dz * f];
-    });
-    return { points, over: to.heat === 'over' };
-  }
+  // El círculo que se dibuja: dónde va a picar tu saque. En el peloteo no hay
+  preview() { return this.state === 'serve' && this.serveAim ? this.servePreview(this.human) : null; }
 
   // Derecha o revés según de qué lado del jugador viene la pelota
   swingSide(p) {
@@ -486,8 +389,7 @@ export class Game {
       if (p.human) {
         if (!p.intent) continue;
         const shot = p.intent.shot === 'remate' && b.y < 1.6 ? 'golpe' : p.intent.shot;   // sin altura no hay remate
-        const { aim, side, keys, power } = p.intent;
-        this.hit(p, shot, aim ? -aim.x : keys ? sideFrom(b.x - p.x) : side, aim?.y, power);
+        this.hit(p, shot, sideFrom(b.x - p.x), p.intent.power);
         p.intent = null;
       } else {
         if (p !== this.chaser[p.team]) continue;
@@ -504,9 +406,9 @@ export class Game {
   // Qué tan apurado llega: 0 si está parado, 1 si le pega corriendo a fondo
   pressure(p) { return clamp((Math.hypot(p.vx, p.vz) / p.ab.speed - 0.4) / 0.6, 0, 1); }
 
-  // aim: -1..1 a lo ancho del mundo. long: corta o larga (-1..1), sólo si la persona apuntó.
+  // aim: -1..1 a lo ancho del mundo.
   // strength: cuánta fuerza cargó la persona (0..1); null, ninguna
-  hit(p, shot, aim, long, strength = null) {
+  hit(p, shot, aim, strength = null) {
     const b = this.ball, rand = this.rand, pressure = this.pressure(p), style = p.style;
     const type = this.shotType(shot, p.z, b.y, pressure);
     const ch = charged(shot, strength, p.ab);
@@ -523,11 +425,9 @@ export class Game {
     if (driving) deep += (1 - deep) * style.profundo;
     let depth = angle ? 3.4 + 1.4 * deep : cfg.depth[0] + (cfg.depth[1] - cfg.depth[0]) * deep;
     // Sin toque, la dejada queda larga y el globo corto y bajo
-    const aimed = long !== undefined && AIMED_DEPTH.includes(type);
-    if (aimed) depth = this.aimedDepth(type, long, p.ab);
-    else if (type === 'dejada') depth += 0.3 * p.ab.clumsy;
+    if (type === 'dejada') depth += 0.3 * p.ab.clumsy;
     else if (type === 'globo') depth -= 0.2 * p.ab.clumsy * rand();
-    if (ch) depth = chargedDepth(type, depth, ch, p.ab, aimed);
+    if (ch) depth = chargedDepth(type, depth, ch, p.ab);
     const tz = dir * clamp(depth + gauss(rand) * wild * (type === 'dejada' ? 0.35 : 0.7), 0.8, maxDepth(type, ch));
     let k = tempo ? (tempo + 1) / 2 : rand();
     if (type === 'globo') k = clamp(k * (1 - 0.25 * p.ab.clumsy) + 0.15 * (2 - p.ab.clumsy), 0, 1);
@@ -579,7 +479,7 @@ export class Game {
     this.events.push({ type: 'hit', player: p.id, team: p.team, shot, x: b.x, y: b.y, z: b.z });
   }
 
-  // Antes de sacar, las flechas te mueven de costado dentro de tu lado. Eligiendo dónde sacar, te quedás quieto
+  // Antes de sacar te movés de costado dentro de tu lado. Eligiendo dónde sacar, te quedás quieto
   serveWalk(p, dt, input) {
     const want = input.walk && !this.serveAim ? -(input.side ?? input.x ?? 0) * SERVE_WALK : 0;
     p.vx += clamp(want - p.vx, -28 * dt, 28 * dt);
@@ -590,7 +490,7 @@ export class Game {
     p.x = x;
   }
 
-  // Saque con teclado: el primer golpe muestra el círculo, las flechas lo mueven y el segundo saca al soltar
+  // Tu saque: el primer golpe muestra el círculo, la palanca o las flechas lo mueven y el segundo saca al soltar
   aimServe(dt, input) {
     const box = this.box, pressed = input.shot && this.timer >= 0.4;
     if (!this.serveAim) {
@@ -651,14 +551,13 @@ export class Game {
   serveLogic(dt, input) {
     const s = this.server;
     this.holdBall();
-    if (s.human && (this.serveAim || input.source === 'key')) return this.aimServe(dt, input);
-    const go = s.human ? Boolean(input.shot) : this.timer > 1.2;
-    if (!go || this.timer < 0.4) return;
+    if (s.human) return this.aimServe(dt, input);
+    if (this.timer <= 1.2) return;
     const box = this.box, rand = this.rand;
-    const aim = s.human ? -(input.side ?? input.x ?? 0) : (rand() - 0.5) * 1.6;
+    const aim = (rand() - 0.5) * 1.6;
     const tx = clamp((box.x0 + box.x1) / 2 + aim * 1.4 + gauss(rand) * 0.35, box.x0 + 0.35, box.x1 - 0.35);
     // De vez en cuando el saque se va largo: más seguido si el que saca es menos preciso
-    const largo = !s.human && rand() < s.ab.risk * 1.6;
+    const largo = rand() < s.ab.risk * 1.6;
     const tz = Math.sign(box.z0 + box.z1) * (largo ? 7.6 : clamp(4.4 + rand() * 1.9 + gauss(rand) * s.ab.aim * 0.6, 1.5, 6.9));
     this.launchServe(this.serveShot(s, tx, tz, null, rand()));
   }

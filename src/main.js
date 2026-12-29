@@ -14,7 +14,6 @@ import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js
 import { Menu, MODES } from './menu.js';
 import { BallView } from './view/ball.js';
 import { AimView } from './view/aim.js';
-import { PathView } from './view/path.js';
 import { Intro } from './view/intro.js';
 import { device } from './device.js';
 import { Input } from './input.js';
@@ -78,7 +77,6 @@ function setLineup(players) {
 }
 const ballView = new BallView(scene);
 const aimView = new AimView(scene);
-const pathView = new PathView(scene);
 let intro = null;   // la cinemática de entrada, mientras dura
 
 // La cámara elegida se recuerda. ?camara=principal|cerca|tv la fija (para capturas)
@@ -119,20 +117,19 @@ let running = demo, paused = false;
 let toMesh = false;   // ¿el saque que estás apuntando va a la malla?
 function serveHint() {
   const mine = game.state === 'serve' && game.server.human;
-  hud.hint(!mine ? '' : device.touch ? 'Tocá GOLPE para sacar'
-    : game.serveAim && toMesh ? 'Ahí va a la malla y es falta: corré el círculo'
-    : game.serveAim ? 'Flechas: mové el círculo · J: sacar (mantené para más fuerte)' : 'Flechas: movete de costado · J: elegir dónde sacar');
+  const [move, shot] = device.touch ? ['Palanca', 'GOLPE'] : ['Flechas', 'J'];
+  hud.hint(!mine ? '' : game.serveAim && toMesh ? 'Ahí va a la malla y es falta: corré el círculo'
+    : game.serveAim ? `${move}: mové el círculo · ${shot}: sacar (mantené para más fuerte)` : `${move}: movete de costado · ${shot}: elegir dónde sacar`);
 }
 
 // Cómo se apunta, una sola vez
 function aimTip() {
-  const seen = device.touch ? 'pistaDeslizar' : 'pistaPotencia';
+  const seen = device.touch ? 'pistaMantener' : 'pistaPotencia';
   try {
     if (localStorage.getItem(seen)) return;
     localStorage.setItem(seen, '1');
   } catch { /* sin almacenamiento: la pista sale cada vez */ }
-  hud.tip(device.touch ? 'Apoyá el dedo en GOLPE y deslizalo hacia donde querés tirar\nCuanto más lejos, más fuerte'
-    : 'Si te parás a la derecha de la pelota, va a la izquierda\nMantené J para pegar más fuerte');
+  hud.tip(`Si te parás a la derecha de la pelota, va a la izquierda\nMantené ${device.touch ? 'GOLPE' : 'J'} para pegar más fuerte`);
 }
 
 function handleEvents() {
@@ -183,9 +180,7 @@ function draw(dt) {
   if (highFive(views, game, paused ? 0 : dt)) sound.play('clap');
   views.forEach((v, i) => animatePlayer(v, v.actor ?? game.players[i], dt, game));
   ballView.update(game.ball, views.length > 0 && (game.ball.active || game.state === 'serve'), dt);
-  aimView.update(game.state === 'serve' ? game.preview() : null, dt);   // el círculo, sólo para sacar
-  pathView.update(game.aimPath(), camera, dt);
-  hud.swipe(running && !paused ? input.swipe : null, game.human?.ab.good);
+  aimView.update(game.preview(), dt);
   if (toMesh !== Boolean(game.serveAim?.mesh)) {
     toMesh = !toMesh;
     if (game.serveAim) serveHint();
@@ -219,6 +214,7 @@ const frozen = Number(params.get('intro')) || 0;
 function playIntro(dt) {
   if (frozen) while (intro.time < frozen) intro.update(1 / 240, camera);
   else intro.update(intro.time ? dt : 1e-6, camera);   // el primer cuadro tarda en armarse: no cuenta
+  if (intro.time > 0.001) hud.loaded();   // el primer cuadro ya se dibujó
   if (intro.landed) sound.play('boom');
   hud.title(intro.title);
   if (intro.done) endIntro();
@@ -227,7 +223,7 @@ function endIntro() {
   if (!intro) return;
   intro.dispose();
   intro = null;
-  showSelect();
+  showHome();
 }
 
 // Si el dispositivo no llega a unos 40 cuadros por segundo, baja de a poco la nitidez para que siga fluido
@@ -313,7 +309,7 @@ input.onCamera = () => { if (!paused) nextCamera(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 const portraits = Object.fromEntries(ROSTER.map(p => [p.id, `retratos/${p.id}.webp`]));   // se hacen con maqueta/retratos.html
-const menu = new Menu(ROSTER, portraits, pick, params.get('modo'));   // ?modo=1v1|2v2 fija el modo
+const menu = new Menu(ROSTER, portraits, showSelect, pick, params.get('modo'));   // ?modo=1v1|2v2 fija el modo
 
 // Torneo. Se guarda después de cada resultado; un partido a medio jugar arranca de cero.
 // ?torneo=1v1|2v2&elegir=fer empieza uno directo y no guarda (salvo con &guardar)
@@ -332,13 +328,19 @@ let chosen = null;     // el jugador elegido, mientras se confirma que se pisa e
 const pending = () => Boolean(cup) && champion(cup) === null;
 const button = id => document.getElementById(id);
 
+// La primera pantalla: peloteo o torneo y, si quedó uno sin terminar, seguirlo
+function showHome() {
+  cupRun++;
+  inCup = false;
+  button('resumeTourneyBtn').hidden = !pending();
+  hud.show('home');
+}
 function showSelect() {
   cupRun++;
   inCup = false;
-  menu.setPending(pending());
   hud.show('select');
 }
-// Elegiste jugador: un partido suelto o un torneo nuevo, según lo marcado
+// Elegiste jugador: un partido suelto o un torneo nuevo, según lo que se eligió en la primera pantalla
 function pick(id) {
   if (menu.kind !== 'torneo') return choose(id);
   if (!pending()) return newCup(menu.mode, id);
@@ -391,9 +393,10 @@ function showChampion() {
   hud.show('champ');
 }
 hud.on('resumeTourneyBtn', openCup);
+hud.on('backBtn', showHome);
 hud.on('cancelBtn', showSelect);
 hud.on('replaceBtn', () => newCup(menu.mode, chosen));
-hud.on('leaveBtn', showSelect);
+hud.on('leaveBtn', showHome);
 hud.on('matchBtn', playCupMatch);
 hud.on('quitBtn', openCup);
 hud.on('nextBtn', openCup);
@@ -425,12 +428,12 @@ if (demo) {
   hud.show('intro');
   addEventListener('keydown', e => {
     if (!intro || !['Enter', 'Escape', ' '].includes(e.key)) return;
-    e.preventDefault();   // si no, el mismo Enter elegiría la primera tarjeta
+    e.preventDefault();   // si no, el mismo Enter elegiría el primer botón
     endIntro();
   });
   sound.unlock();   // sólo suena si el navegador lo permite sin haber tocado nada
 } else {
-  showSelect();
+  showHome();
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

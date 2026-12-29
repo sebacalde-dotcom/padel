@@ -17,6 +17,37 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"},"integrity":{"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js":"sha384-GY5FqjttLCFRt/McQbyaVdCk2O1IQtOeX8Py6NfD89BIAsIyJFRl4UgSXrk2vXAk","https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js":"sha384-9ItPPH2vgKbkvgrqTKq7ptGYe+WuAnqlZtlqleJW4/CJjnM5R7C+efD6iS7ADPJ9","https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js":"sha384-wOjwauvHlJO7K6APr7FmMGH2nupQa3Ndzas9bJZhsAMOK055efJud8ns4aYmASKv"}}</script>
+<!-- Todo el código se baja a la vez, para que la cinemática empiece antes (si se suma un módulo, agregarlo) -->
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="src/game.js">
+<link rel="modulepreload" href="src/physics.js">
+<link rel="modulepreload" href="src/shots.js">
+<link rel="modulepreload" href="src/power.js">
+<link rel="modulepreload" href="src/rules.js">
+<link rel="modulepreload" href="src/ai.js">
+<link rel="modulepreload" href="src/roster.js">
+<link rel="modulepreload" href="src/view/camera.js">
+<link rel="modulepreload" href="src/view/court.js">
+<link rel="modulepreload" href="src/view/model.js">
+<link rel="modulepreload" href="src/view/character.js">
+<link rel="modulepreload" href="src/view/clips.js">
+<link rel="modulepreload" href="src/view/stadium.js">
+<link rel="modulepreload" href="src/view/players.js">
+<link rel="modulepreload" href="src/view/moves.js">
+<link rel="modulepreload" href="src/view/hands.js">
+<link rel="modulepreload" href="src/view/choque.js">
+<link rel="modulepreload" href="src/menu.js">
+<link rel="modulepreload" href="src/view/ball.js">
+<link rel="modulepreload" href="src/view/aim.js">
+<link rel="modulepreload" href="src/view/intro.js">
+<link rel="modulepreload" href="src/device.js">
+<link rel="modulepreload" href="src/input.js">
+<link rel="modulepreload" href="src/hud.js">
+<link rel="modulepreload" href="src/sound.js">
+<link rel="modulepreload" href="src/tournament.js">
+<link rel="modulepreload" href="src/tournament-view.js">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -46,23 +77,31 @@
   <p class="keys">Flechas o WASD: moverte · P: pausa · C: cámara</p>
 </div>
 
-<section class="intro" id="introScreen" hidden>
+<!-- Está a la vista desde el principio: una pelota que pica mientras carga y, encima de la cancha, el título de la cinemática -->
+<section class="intro loading" id="introScreen">
+  <svg class="loader" viewBox="0 0 24 24" role="img" aria-label="Cargando"><circle cx="12" cy="12" r="11" fill="#d4ff3f"/><path d="M4.5 4.5c5 4 5 11 0 15M19.5 4.5c-5 4-5 11 0 15" fill="none" stroke="#fff" stroke-width="1.6"/></svg>
   <h1 id="introTitle">PADEL <span>PARK</span></h1>
+</section>
+<section class="overlay" id="homeScreen" hidden>
+  <div class="card">
+    <h1>PADEL <span>PARK</span></h1>
+    <div class="kinds">
+      <button class="kind" data-kind="peloteo"><b>Peloteo</b><small>Un partido suelto, a 6 games</small></button>
+      <button class="kind" data-kind="torneo"><b>Torneo</b><small>Partidos a 3 games, hasta la final</small></button>
+    </div>
+    <button class="cta" id="resumeTourneyBtn" hidden>Seguir torneo</button>
+  </div>
 </section>
 <section class="overlay" id="selectScreen" hidden>
   <div class="card wide">
-    <h1 class="small">PADEL <span>PARK</span></h1>
+    <h1 class="small" id="selectTitle">Peloteo</h1>
     <p class="lead">Elegí tu jugador</p>
     <div class="choices">
-      <div class="modes" role="group" aria-label="Tipo de juego">
-        <button class="kind" data-kind="peloteo" aria-pressed="true">Peloteo</button>
-        <button class="kind" data-kind="torneo" aria-pressed="false">Torneo</button>
-      </div>
+      <button class="ghost" id="backBtn">Volver</button>
       <div class="modes" role="group" aria-label="Modo de juego">
         <button class="mode" data-mode="1v1" aria-pressed="false">1 vs 1</button>
         <button class="mode" data-mode="2v2" aria-pressed="true">2 vs 2</button>
       </div>
-      <button class="ghost" id="resumeTourneyBtn" hidden>Seguir torneo</button>
     </div>
     <div class="roster" id="roster"></div>
     <p class="credit">Golpes grabados: <a href="https://github.com/jdpulgarin/Tennis-MoCap" target="_blank" rel="noopener">Tennis-MoCap</a>, de Pulgarin-Giraldo y otros, adaptado · <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.es" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>

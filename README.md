@@ -21,7 +21,7 @@ Con `node server.mjs --red` también se abre desde el celular, si está en la mi
 | Dejada | DEJADA | I |
 | Pausa | botón de pausa | P o Esc |
 
-Apretá el golpe justo antes de que te llegue la pelota. La dirección del joystick en ese momento elige hacia qué lado va.
+Apretá un golpe cuando viene la pelota: tu jugador le pega solo cuando llega. Mantenelo apretado para pegar más fuerte. La dirección sale de dónde estás parado: a la derecha de la pelota, va a la izquierda.
 
 ## Qué tiene
 - **Física de la pelota:**

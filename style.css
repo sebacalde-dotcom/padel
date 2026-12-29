@@ -138,33 +138,7 @@ body.touch .btn.b3 { right: calc(12.3 * var(--u) + env(safe-area-inset-right)); 
   inset: -3px; transform: rotate(calc(var(--good) * 1turn));
   background: linear-gradient(#fff, #fff) top center / 4px calc(var(--ring) + 6px) no-repeat;
 }
-/* La estela del dedo: nace donde apoyaste y termina en flecha por delante del dedo */
-.swipe {
-  --c: var(--lime); position: fixed; left: 0; top: calc(-2 * var(--u)); height: calc(4 * var(--u)); z-index: 3; pointer-events: none;
-  transform-origin: 0 50%; opacity: 0; transition: opacity .25s;
-  background: linear-gradient(90deg, transparent, var(--c) 70%);
-  clip-path: polygon(0 46%, calc(100% - 4 * var(--u)) 25%, calc(100% - 4 * var(--u)) 0, 100% 50%, calc(100% - 4 * var(--u)) 100%, calc(100% - 4 * var(--u)) 75%, 0 54%);
-}
-.swipe.on { opacity: 1; transition: none; }
-.swipe.over { --c: #ff3b1f; }
-/* Flechitas en GOLPE: se puede deslizar para cualquier lado */
-.way { display: none; position: absolute; width: calc(1.2 * var(--u)); height: calc(1.2 * var(--u)); border: solid var(--ink); border-width: 2px 2px 0 0; }
-body.touch .way { display: block; }
-body.touch .btn.main { font-size: calc(3.3 * var(--u)); }
-.way.up { top: calc(2 * var(--u)); left: 50%; transform: translateX(-50%) rotate(-45deg); }
-.way.down { bottom: calc(2 * var(--u)); left: 50%; transform: translateX(-50%) rotate(135deg); }
-.way.left { left: calc(1.1 * var(--u)); top: 50%; transform: translateY(-50%) rotate(-135deg); }
-.way.right { right: calc(1.1 * var(--u)); top: 50%; transform: translateY(-50%) rotate(45deg); }
-/* El dedito que enseña, hasta que ya deslizaste unas veces */
-.finger {
-  display: none; position: absolute; left: 50%; top: 50%; width: calc(6 * var(--u)); height: calc(6 * var(--u)); margin: calc(-3 * var(--u)); border-radius: 50%;
-  background: rgba(255, 255, 255, .85); border: 2px solid var(--ink); pointer-events: none; animation: teach 1.8s ease-in-out infinite;
-}
-body.touch.teach .finger { display: block; }
-.btn.on .finger, body:has(.swipe.on) .finger { display: none !important; }
-@keyframes teach { 0% { transform: none; opacity: 0; } 20% { transform: none; opacity: 1; } 70% { transform: translateY(calc(-14 * var(--u))); opacity: 1; } 100% { transform: translateY(calc(-14 * var(--u))); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .finger { animation: none; transform: translateY(calc(-9 * var(--u))); } }
-/* En la compu, además, una barrita arriba de tu jugador */
+/* Además, una barrita arriba de tu jugador: en el celular el pulgar tapa parte del anillo */
 .meter {
   display: none; position: absolute; left: 50%; bottom: calc(100% + .6 * var(--u)); transform: translateX(-50%);
   width: calc(11 * var(--u)); height: calc(1.5 * var(--u)); border: 1px solid #fff; border-radius: 3px;
@@ -173,7 +147,7 @@ body.touch.teach .finger { display: block; }
 .meter.on { display: block; }
 .meter.over { height: calc(2.3 * var(--u)); }
 .meter::after { content: ''; position: absolute; left: calc(var(--good) * 100% - 1px); top: -4px; bottom: -4px; width: 3px; background: #fff; }
-body.touch .meter { display: none; }
+body.touch .meter { width: calc(15 * var(--u)); height: calc(2.2 * var(--u)); }
 
 /* Con un jugador o la pelota detrás, el botón se trasluce (se sigue pudiendo tocar) */
 .btn { transition: transform .08s, opacity .15s; }
@@ -213,22 +187,28 @@ h2 { font-size: calc(9 * var(--u)); font-weight: 800; }
 }
 
 /* Cinemática de entrada: tapa el marcador y muestra el título al final */
-.intro { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; }
+.intro { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; transition: background-color .3s; }
+.intro > * { grid-area: 1 / 1; }
+.intro.loading { background-color: #070b18; }
+.loader { width: calc(9 * var(--u)); opacity: 0; transition: opacity .2s; }
+.loading .loader { opacity: 1; animation: bounce .45s cubic-bezier(.3, .6, .6, 1) infinite alternate; }
+@keyframes bounce { from { transform: translateY(calc(9 * var(--u))); } to { transform: translateY(calc(-9 * var(--u))); } }
+@media (prefers-reduced-motion: reduce) { .loading .loader { animation: none; } }
 .intro h1 { font-size: calc(20 * var(--u)); text-shadow: 0 calc(.6 * var(--u)) calc(4 * var(--u)) rgba(4, 8, 24, .65); opacity: 0; transform: scale(1.5); }
 .intro h1.on { opacity: 1; transform: none; transition: opacity .35s, transform .6s cubic-bezier(.15, 1.3, .35, 1); }
 body:has(#introScreen:not([hidden])) .hud { display: none; }
 
 /* Elegir jugador */
 .card.wide { max-width: 96vw; }
-h1.small { font-size: calc(8 * var(--u)); }
+h1.small { text-transform: uppercase; font-size: calc(8 * var(--u)); }
 .card .lead { font-size: calc(3.6 * var(--u)); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--lime); opacity: 1; }
 /* 1 contra 1 o dobles: el elegido queda lleno */
 .modes { display: flex; gap: calc(2 * var(--u)); }
-.mode, .kind {
+.mode {
   min-width: calc(22 * var(--u)); min-height: max(44px, calc(7 * var(--u))); padding: 0 calc(4 * var(--u)); border-radius: 999px;
   border: 2px solid rgba(255, 255, 255, .5); font-size: calc(3.6 * var(--u)); font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
 }
-.mode[aria-pressed="true"], .kind[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--ink); }
+.mode[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--ink); }
 .roster { display: grid; grid-template-columns: repeat(6, min(calc(22 * var(--u)), 14.5vw)); gap: calc(1.6 * var(--u)); }
 .player, .mini {
   margin: 0; overflow: hidden; border-radius: calc(2 * var(--u)); border: 2px solid rgba(255, 255, 255, .18);
@@ -280,7 +260,18 @@ h1.small { font-size: calc(8 * var(--u)); }
 .stat i.on { background: var(--lime); }
 .actions { display: flex; align-items: center; gap: calc(2 * var(--u)); }
 
-/* Arriba de las tarjetas: peloteo o torneo, 1 contra 1 o dobles y, si hay uno guardado, seguir el torneo */
+/* La primera pantalla: peloteo o torneo */
+.kinds { display: flex; gap: calc(3 * var(--u)); margin: calc(3 * var(--u)) 0 var(--u); }
+.kind {
+  display: grid; align-content: center; gap: var(--u); width: calc(50 * var(--u)); min-height: calc(28 * var(--u)); padding: calc(2 * var(--u));
+  border: 2px solid rgba(255, 255, 255, .5); border-radius: calc(3 * var(--u)); background: rgba(8, 12, 26, .75); transition: transform .12s, border-color .12s;
+}
+.kind b { color: var(--lime); font-size: calc(8 * var(--u)); font-weight: 800; line-height: 1; letter-spacing: .03em; text-transform: uppercase; }
+.kind small { font-size: max(13px, calc(3.2 * var(--u))); font-weight: 600; }
+.kind:hover, .kind:focus-visible { border-color: var(--lime); transform: translateY(-3px); }
+.kind:active { transform: scale(.97); }
+
+/* Arriba de las tarjetas: volver y 1 contra 1 o dobles */
 .choices { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(5 * var(--u)); }
 
 /* Torneo: tablas a la izquierda y partidos a la derecha. Si no entra, se desliza el medio */
@@ -307,5 +298,5 @@ h1.small { font-size: calc(8 * var(--u)); }
 .tourney .cta { font-size: calc(3.8 * var(--u)); }
 #champPair .mini { width: min(calc(28 * var(--u)), 22vw); }
 
-/* En el torneo, el marcador y los controles de atrás molestan para leer las tablas */
-body:has(#tourneyScreen:not([hidden]), #champScreen:not([hidden])) .hud { display: none; }
+/* En el inicio, al elegir y en el torneo, el marcador y los controles de atrás molestan */
+body:has(#homeScreen:not([hidden]), #selectScreen:not([hidden]), #tourneyScreen:not([hidden]), #champScreen:not([hidden])) .hud { display: none; }

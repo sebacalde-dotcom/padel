@@ -1,4 +1,4 @@
-// Pantallas de elegir modo y jugador, y del sorteo del compañero y los rivales, que giran como un tragamonedas.
+// Pantallas de elegir peloteo o torneo, modo y jugador, y del sorteo del compañero y los rivales, que giran como un tragamonedas.
 import { STAT_LABELS, STYLES } from './roster.js';
 
 const $ = id => document.getElementById(id);
@@ -16,7 +16,7 @@ const stats = p => `<div class="stats">${STAT_LABELS.map(([key, label]) => {
 
 export const MODES = { '1v1': 2, '2v2': 4 };   // cuántos jugadores entran a la cancha
 
-// El último modo usado, y si fue peloteo o torneo, se recuerdan
+// El último modo usado se recuerda
 function saved(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
@@ -25,16 +25,15 @@ function save(key, value) {
 }
 
 export class Menu {
-  // onChoose(id) se llama al tocar una tarjeta. forced: modo que viene en la dirección (?modo=)
-  constructor(roster, portraits, onChoose, forced = null) {
+  // onKind() se llama al elegir peloteo o torneo y onChoose(id), al tocar un jugador. forced: modo que viene en la dirección (?modo=)
+  constructor(roster, portraits, onKind, onChoose, forced = null) {
     const last = saved('modo');
     this.setMode(Object.hasOwn(MODES, forced) ? forced : Object.hasOwn(MODES, last) ? last : '2v2');
-    this.pending = false;   // ¿hay un torneo sin terminar?
-    this.setKind(saved('juego') === 'torneo' ? 'torneo' : 'peloteo');
+    this.setKind('peloteo');
     for (const button of document.querySelectorAll('.kind')) {
       button.addEventListener('click', () => {
         this.setKind(button.dataset.kind);
-        save('juego', this.kind);
+        onKind();
       });
     }
     for (const button of document.querySelectorAll('.mode')) {
@@ -61,17 +60,8 @@ export class Menu {
   // 'peloteo' (un partido suelto) o 'torneo'
   setKind(kind) {
     this.kind = kind;
-    for (const b of document.querySelectorAll('.kind')) b.setAttribute('aria-pressed', b.dataset.kind === kind);
-    this.showResume();
+    $('selectTitle').textContent = kind === 'torneo' ? 'Torneo' : 'Peloteo';
   }
-
-  // pending: hay un torneo sin terminar para seguir
-  setPending(pending) {
-    this.pending = pending;
-    this.showResume();
-  }
-
-  showResume() { $('resumeTourneyBtn').hidden = !(this.pending && this.kind === 'torneo'); }
 
   // Cuántos jugadores pide el modo elegido
   get size() { return MODES[this.mode]; }

@@ -2,12 +2,12 @@
 // La usan game.js (el golpe y el óvalo) y el anillo de la pantalla. La compu no carga.
 import { SHOTS } from './shots.js';
 
-export const TAP = 0.18;    // apretar la tecla menos que esto es un toque: sale como sin potencia (s)
+export const TAP = 0.18;    // apretar menos que esto es un toque: sale como sin potencia (s)
 export const FULL = 0.8;    // manteniéndola esto, la carga está llena (s)
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
 
-// Teclado: la potencia según cuánto se mantuvo apretada con una pelota viniendo. null: fue un toque
+// La potencia según cuánto se mantuvo apretado con una pelota viniendo. null: fue un toque
 export const keyPower = seconds => (seconds < TAP ? null : clamp01((seconds - TAP) / (FULL - TAP)));
 
 // Qué le hace la potencia a un tiro. null si no se cargó: el golpe sale como siempre.
@@ -28,11 +28,11 @@ export function charged(shot, power, ab) {
   };
 }
 
-// Dónde pica con potencia, a partir de dónde iba a picar (m desde la red). aimed: lo corto o largo se eligió con el dedo
-export function chargedDepth(type, depth, ch, ab, aimed) {
+// Dónde pica con potencia, a partir de dónde iba a picar (m desde la red)
+export function chargedDepth(type, depth, ch, ab) {
   if (type === 'dejada') return 0.9 + 2.1 * ch.power + 0.3 * ab.clumsy;
   if (type === 'globo') return depth + 1.2 * (ch.power - 0.5) + 1.1 * ch.over;   // pasado se puede ir largo
-  if (type === 'remate' || aimed) return depth;
+  if (type === 'remate') return depth;
   return depth + (SHOTS[type].depth[1] - depth) * 0.5 * ch.power;   // cuanto más fuerte, más profundo
 }
 

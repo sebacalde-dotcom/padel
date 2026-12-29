@@ -1,4 +1,4 @@
-// El círculo del golpe en marcha: dónde va a picar y cuánto se puede desviar (game.preview()).
+// El círculo de tu saque: dónde va a picar y cuánto se puede desviar (game.preview()).
 // Blanco y naranja, para que no se confunda con la marca de pique. Se ve a través de la red y del vidrio
 // porque ellos no tapan la profundidad; los jugadores y la pelota quedan por delante.
 import * as THREE from 'three';
