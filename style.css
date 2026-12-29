@@ -138,6 +138,32 @@ body.touch .btn.b3 { right: calc(12.3 * var(--u) + env(safe-area-inset-right)); 
   inset: -3px; transform: rotate(calc(var(--good) * 1turn));
   background: linear-gradient(#fff, #fff) top center / 4px calc(var(--ring) + 6px) no-repeat;
 }
+/* La estela del dedo: nace donde apoyaste y termina en flecha por delante del dedo */
+.swipe {
+  --c: var(--lime); position: fixed; left: 0; top: calc(-2 * var(--u)); height: calc(4 * var(--u)); z-index: 3; pointer-events: none;
+  transform-origin: 0 50%; opacity: 0; transition: opacity .25s;
+  background: linear-gradient(90deg, transparent, var(--c) 70%);
+  clip-path: polygon(0 46%, calc(100% - 4 * var(--u)) 25%, calc(100% - 4 * var(--u)) 0, 100% 50%, calc(100% - 4 * var(--u)) 100%, calc(100% - 4 * var(--u)) 75%, 0 54%);
+}
+.swipe.on { opacity: 1; transition: none; }
+.swipe.over { --c: #ff3b1f; }
+/* Flechitas en GOLPE: se puede deslizar para cualquier lado */
+.way { display: none; position: absolute; width: calc(1.2 * var(--u)); height: calc(1.2 * var(--u)); border: solid var(--ink); border-width: 2px 2px 0 0; }
+body.touch .way { display: block; }
+body.touch .btn.main { font-size: calc(3.3 * var(--u)); }
+.way.up { top: calc(2 * var(--u)); left: 50%; transform: translateX(-50%) rotate(-45deg); }
+.way.down { bottom: calc(2 * var(--u)); left: 50%; transform: translateX(-50%) rotate(135deg); }
+.way.left { left: calc(1.1 * var(--u)); top: 50%; transform: translateY(-50%) rotate(-135deg); }
+.way.right { right: calc(1.1 * var(--u)); top: 50%; transform: translateY(-50%) rotate(45deg); }
+/* El dedito que enseña, hasta que ya deslizaste unas veces */
+.finger {
+  display: none; position: absolute; left: 50%; top: 50%; width: calc(6 * var(--u)); height: calc(6 * var(--u)); margin: calc(-3 * var(--u)); border-radius: 50%;
+  background: rgba(255, 255, 255, .85); border: 2px solid var(--ink); pointer-events: none; animation: teach 1.8s ease-in-out infinite;
+}
+body.touch.teach .finger { display: block; }
+.btn.on .finger, body:has(.swipe.on) .finger { display: none !important; }
+@keyframes teach { 0% { transform: none; opacity: 0; } 20% { transform: none; opacity: 1; } 70% { transform: translateY(calc(-14 * var(--u))); opacity: 1; } 100% { transform: translateY(calc(-14 * var(--u))); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .finger { animation: none; transform: translateY(calc(-9 * var(--u))); } }
 /* En la compu, además, una barrita arriba de tu jugador */
 .meter {
   display: none; position: absolute; left: 50%; bottom: calc(100% + .6 * var(--u)); transform: translateX(-50%);

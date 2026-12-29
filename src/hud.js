@@ -3,6 +3,9 @@ import { device } from './device.js';
 const $ = id => document.getElementById(id);
 const element = name => Object.assign(document.createElement('i'), { className: name, ariaHidden: 'true' });
 
+const LESSONS = 4;   // cuántas veces hay que deslizar para que se vaya el dedito que enseña
+const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
+
 export class Hud {
   constructor() {
     this.pts = [$('pts0'), $('pts1')];
@@ -16,6 +19,11 @@ export class Hud {
     this.buttons = [...document.querySelectorAll('.btn')];
     this.rings = new Map(this.buttons.map(b => [b.dataset.shot, b.appendChild(element('charge'))]));   // la potencia
     this.meter = $('tag').appendChild(element('meter'));
+    this.trail = document.querySelector('.hud').appendChild(element('swipe'));   // la estela del dedo
+    const main = this.rings.get('golpe').parentElement;
+    for (const to of ['up', 'right', 'down', 'left']) main.append(element(`way ${to}`));   // flechitas: se desliza
+    main.append(element('finger'));
+    this.teach();
     this.charged = '';
     this.circles = null;                                  // dónde está cada botón de golpe; se mide una vez
     addEventListener('resize', () => { this.circles = null; });
@@ -89,6 +97,31 @@ export class Hud {
       el.style.setProperty('--good', state.good);
       el.classList.toggle('over', state.over);
     }
+  }
+
+  // La estela que sigue al dedo mientras deslizás. good: hasta qué fuerza conviene
+  swipe(s, good) {
+    this.trail.classList.toggle('on', Boolean(s));
+    if (!s) {
+      if (this.swiping) this.teach(true);
+      this.swiping = false;
+      return;
+    }
+    this.swiping = true;
+    const dx = s.toX - s.x, dy = s.toY - s.y;
+    this.trail.style.width = `${Math.hypot(dx, dy) + 44}px`;   // se asoma por delante del dedo, que la tapa
+    this.trail.style.transform = `translate(${s.x}px, ${s.y}px) rotate(${Math.atan2(dy, dx)}rad)`;
+    this.trail.classList.toggle('over', s.power > good);
+  }
+
+  // Un dedito animado enseña a deslizar GOLPE, hasta que lo hiciste unas veces
+  teach(did = false) {
+    this.swipes ??= Number(stored('deslices')) || 0;
+    if (did && this.swipes < LESSONS) {
+      this.swipes++;
+      try { localStorage.setItem('deslices', this.swipes); } catch { /* sin almacenamiento: se vuelve a mostrar */ }
+    }
+    document.body.classList.toggle('teach', this.swipes < LESSONS);
   }
 
   tag(x, y, show) {

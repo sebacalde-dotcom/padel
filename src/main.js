@@ -14,6 +14,7 @@ import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js
 import { Menu, MODES } from './menu.js';
 import { BallView } from './view/ball.js';
 import { AimView } from './view/aim.js';
+import { PathView } from './view/path.js';
 import { Intro } from './view/intro.js';
 import { device } from './device.js';
 import { Input } from './input.js';
@@ -77,6 +78,7 @@ function setLineup(players) {
 }
 const ballView = new BallView(scene);
 const aimView = new AimView(scene);
+const pathView = new PathView(scene);
 let intro = null;   // la cinemática de entrada, mientras dura
 
 // La cámara elegida se recuerda. ?camara=principal|cerca|tv la fija (para capturas)
@@ -124,12 +126,12 @@ function serveHint() {
 
 // Cómo se apunta, una sola vez
 function aimTip() {
-  const seen = device.touch ? 'pistaApuntar' : 'pistaPotencia';
+  const seen = device.touch ? 'pistaDeslizar' : 'pistaPotencia';
   try {
     if (localStorage.getItem(seen)) return;
     localStorage.setItem(seen, '1');
   } catch { /* sin almacenamiento: la pista sale cada vez */ }
-  hud.tip(device.touch ? 'Deslizá GOLPE: el lado apunta, el recorrido da fuerza'
+  hud.tip(device.touch ? 'Apoyá el dedo en GOLPE y deslizalo hacia donde querés tirar\nCuanto más lejos, más fuerte'
     : 'Si te parás a la derecha de la pelota, va a la izquierda\nMantené J para pegar más fuerte');
 }
 
@@ -181,7 +183,9 @@ function draw(dt) {
   if (highFive(views, game, paused ? 0 : dt)) sound.play('clap');
   views.forEach((v, i) => animatePlayer(v, v.actor ?? game.players[i], dt, game));
   ballView.update(game.ball, views.length > 0 && (game.ball.active || game.state === 'serve'), dt);
-  aimView.update(game.preview(), dt);
+  aimView.update(game.state === 'serve' ? game.preview() : null, dt);   // el círculo, sólo para sacar
+  pathView.update(game.aimPath(), camera, dt);
+  hud.swipe(running && !paused ? input.swipe : null, game.human?.ab.good);
   if (toMesh !== Boolean(game.serveAim?.mesh)) {
     toMesh = !toMesh;
     if (game.serveAim) serveHint();

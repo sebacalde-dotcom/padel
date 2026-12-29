@@ -6,6 +6,7 @@ const SLIDE_DEAD = 10;
 const SLIDE_RANGE = 60;
 
 export class Input {
+
   constructor() {
     this.keys = new Set();
     this.stick = { x: 0, y: 0 };
@@ -37,7 +38,7 @@ export class Input {
         this.shot = btn.dataset.shot;
         this.source = 'button';
         this.aim = this.power = null;
-        this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };   // si hay otro dedo en un botón, manda el último
+        this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, toX: e.clientX, toY: e.clientY };   // si hay otro dedo en un botón, manda el último
         try { btn.setPointerCapture(e.pointerId); } catch { /* el dedo ya se levantó */ }
         btn.classList.add('on');
         setTimeout(() => btn.classList.remove('on'), 160);
@@ -57,6 +58,8 @@ export class Input {
   // y cuánto recorre, la fuerza
   slide(e) {
     if (e.pointerId !== this.drag?.id) return;
+    this.drag.toX = e.clientX;
+    this.drag.toY = e.clientY;
     const dx = e.clientX - this.drag.x, dy = this.drag.y - e.clientY, d = Math.hypot(dx, dy);
     if (!this.aim && d <= SLIDE_DEAD) return;   // un toque sin deslizar no apunta
     this.power = Math.max(0, Math.min(1, (d - SLIDE_DEAD) / (SLIDE_RANGE - SLIDE_DEAD)));
@@ -64,6 +67,9 @@ export class Input {
     const edge = Math.max(Math.abs(dx), Math.abs(dy));   // el ángulo, estirado hasta los rincones
     this.aim = { x: dx / edge, y: dy / edge };
   }
+
+  // El deslizamiento, para dibujarlo: de dónde a dónde (píxeles) y con cuánta fuerza. null si no se está deslizando
+  get swipe() { return this.drag && this.aim ? { ...this.drag, power: this.power } : null; }
 
   release() { this.drag = null; }
 
@@ -104,7 +110,7 @@ export class Input {
 
   // Estado de este cuadro. El golpe apretado se entrega una sola vez.
   // `source` dice con qué se apretó el último golpe; `aim` y `power` sólo van con los botones,
-  // y `hold` (la tecla sigue apretada) sólo con el teclado.
+  // y `hold` (la tecla sigue apretada) sólo con el teclado. `drag`: hay un dedo apoyado en un botón.
   read() {
     const k = this.keys;
     let x = this.stick.x, y = this.stick.y;
@@ -121,6 +127,7 @@ export class Input {
     return {
       x, y, walk, shot, source: this.source,
       aim: touch ? this.aim : null, power: touch ? this.power : null,
+      drag: touch && this.drag !== null,
       hold: this.source === 'key' && k.has(this.shotKey),
     };
   }

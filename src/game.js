@@ -1,6 +1,6 @@
 // El partido: jugadores, pelota, saque, turnos y tanteo.
 // No dibuja nada: main.js lo muestra en 3D y test/sim.mjs lo corre sin pantalla.
-import { R, HALF_W, SERVICE_Z, sideOf, createBall, stepBall, predict } from './physics.js';
+import { R, GRAVITY, HALF_W, SERVICE_Z, netHeight, sideOf, createBall, stepBall, predict } from './physics.js';
 import { SHOTS, solveShot, winningSmash } from './shots.js';
 import { TAP, keyPower, charged, chargedDepth, maxDepth } from './power.js';
 import { Referee, Score } from './rules.js';
@@ -24,6 +24,7 @@ const SERVE_WALK = 3;                // a qué velocidad te movés antes de saca
 const SERVE_ROOM = [0.4, 4.5];       // entre la línea del medio y la pared (m desde el medio)
 const SERVE_AIM_SPEED = 3.2;         // a qué velocidad va el círculo (m/s)
 const SERVE_AIM_DEPTH = [3, 6.7];    // de lo más corto a lo más largo que se puede apuntar (m desde la red)
+const PATH_POINTS = 40;     // en cuántos puntos se parte la estela del tiro
 const SWING_TIME = 0.75;   // lo que dura el gesto; el impacto es a los 0.15
 // Lo que tarda de más el rival en leer cada golpe (s): el remate sorprende y la dejada engaña
 const SURPRISE = { remate: 0.36, dejada: 0.25 };
@@ -165,6 +166,7 @@ export class Game {
   //   aim: { x, y } a dónde apuntás con el dedo
   //   power: 0..1, cuánta fuerza lleva el deslizamiento (null: un toque)
   //   hold: con 'key', la tecla del último golpe sigue apretada (carga potencia)
+  //   drag: hay un dedo apoyado en un botón de golpe
   //   walk: la dirección viene de las flechas (sólo así te movés antes de sacar)
   update(dt, input = {}) {
     this.events.length = 0;
@@ -340,7 +342,7 @@ export class Game {
   // ¿Se venció el golpe en marcha? Cargando con la tecla, o ya cargado y con la pelota en camino, no
   expired(i, input, me, dt) {
     i.age += dt;
-    const holding = i.keys && i.held && input.hold;
+    const holding = i.keys ? i.held && input.hold : input.drag;   // con el dedo apoyado, el golpe espera
     if (holding) i.age = Math.min(i.age, TAP);   // lo que dura se cuenta desde que la soltás
     if (holding || (i.power !== null && this.coming(me))) return false;
     // Sigue en marcha mientras venga una pelota a la que llegás pronto
@@ -406,7 +408,7 @@ export class Game {
 
   // Dónde va a picar el golpe, para mostrarlo: centro (x, z) y cuánto se puede desviar (rx, rz).
   // Sale de las mismas cuentas que hit(). No cuenta las pifias.
-  // En el peloteo sólo aparece con el dedo, al apretar; con teclado, sólo en el saque.
+  // En la pantalla el círculo es sólo el del saque; en el peloteo, con el dedo, de acá sale la estela (aimPath).
   preview() {
     const p = this.human;
     if (p && this.state === 'serve' && this.serveAim) return this.servePreview(p);
@@ -438,7 +440,33 @@ export class Game {
       z: (p.team === 0 ? 1 : -1) * clamp(depth, 0.8, maxDepth(type, ch)),
       rx: wild, rz: range + wild * (type === 'dejada' ? 0.35 : 0.7),
       ...(ch && { heat: ch.over > 0 ? 'over' : 'good' }),
+      type, speed: ch?.speed ?? 1, lift: ch ? clamp(ch.power - 0.1 * p.ab.clumsy, 0, 1) : 0.5,
     };
+  }
+
+  // Deslizando un botón: el camino que va a hacer la pelota, desde donde le vas a pegar hasta donde pica.
+  // Es un tiro sin aire ni efecto: alcanza para mostrarlo y es liviano para el celular.
+  aimPath() {
+    const p = this.human;
+    if (this.state !== 'rally' || !p?.intent?.aim) return null;
+    const to = this.preview();
+    if (!to) return null;
+    const { apex, speed } = SHOTS[to.type], from = p.prep ?? { x: p.x, y: 1, z: p.z + 0.4 }, mid = ([a, b]) => (a + b) / 2;
+    const dx = to.x - from.x, dz = to.z - from.z, fall = R - from.y;
+    let time = Math.hypot(dx, dz) / (apex ? 1 : mid(speed) * p.ab.power * to.speed);
+    if (apex) {
+      const top = Math.max(0.5, apex[0] + (apex[1] - apex[0]) * to.lift - from.y);   // más fuerza, más alto
+      time = Math.sqrt(2 * top / GRAVITY) + Math.sqrt(2 * (top - fall) / GRAVITY);
+    }
+    const height = t => from.y + (fall / time + GRAVITY * time / 2) * t - GRAVITY * t * t / 2;
+    // Si así no pasa la red, va más alta y lenta, como hace solveShot
+    const net = -from.z / dz;
+    for (let i = 0; i < 12 && height(net * time) < netHeight(from.x + dx * net) + 0.15; i++) time *= 1.1;
+    const points = Array.from({ length: PATH_POINTS }, (_, i) => {
+      const f = i / (PATH_POINTS - 1);
+      return [from.x + dx * f, height(f * time), from.z + dz * f];
+    });
+    return { points, over: to.heat === 'over' };
   }
 
   // Derecha o revés según de qué lado del jugador viene la pelota
