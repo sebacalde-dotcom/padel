@@ -19,6 +19,7 @@ import { device } from './device.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
+import { buzz } from './vibration.js';
 import { GAMES, champion, create, load, lineupOf, myTeam, nextMatch, playsMine, record, simulate } from './tournament.js';
 import { renderChampion, renderTournament } from './tournament-view.js';
 
@@ -137,6 +138,7 @@ function handleEvents() {
     switch (e.type) {
       case 'hit': {
         sound.play(e.shot === 'remate' ? 'smash' : 'hit');
+        if (e.player === 0 && !demo) buzz(e.shot === 'remate' ? 'smash' : 'hit');
         ballView.hideMarker();
         hud.hint('');
         // Marca dónde va a picar la pelota que viene hacia tu campo
@@ -176,6 +178,7 @@ function handleEvents() {
 }
 
 const tmp = new THREE.Vector3();
+let wasOver = false;   // ¿la carga ya estaba pasada en el cuadro anterior?
 function draw(dt) {
   if (highFive(views, game, paused ? 0 : dt)) sound.play('clap');
   views.forEach((v, i) => animatePlayer(v, v.actor ?? game.players[i], dt, game));
@@ -185,7 +188,10 @@ function draw(dt) {
     toMesh = !toMesh;
     if (game.serveAim) serveHint();
   }
-  hud.charge(game.charging());
+  const charge = game.charging(), over = Boolean(charge?.over);
+  hud.charge(charge);
+  if (over && !wasOver) buzz('over');
+  wasOver = over;
   const me = game.human;
   if (!paused) view.update(game, dt, views[0]?.root.position);
   court.nearWall(view.amount.value, paused ? 0 : dt);
@@ -303,6 +309,7 @@ hud.on('restartBtn', start);
 hud.on('againBtn', start);
 hud.on('menuBtn', () => { running = false; showSelect(); });
 hud.on('pauseBtn', () => (paused ? resume() : pause()));
+input.onPress = () => { if (device.touch && running && !paused) { sound.play('press'); buzz('press'); } };
 input.onPause = () => (paused ? resume() : pause());
 hud.on('camBtn', nextCamera);
 input.onCamera = () => { if (!paused) nextCamera(); };

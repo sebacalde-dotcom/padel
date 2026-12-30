@@ -31,6 +31,7 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - Se juega igual en la compu y en el celular (probamos deslizar los botones para apuntar y al usuario no le gustó). La persona apreta un golpe y le pega sola cuando llega la pelota:
   - el costado sale de dónde estás parado: a la derecha de la pelota, va a la izquierda; justo detrás, al medio (`SIDE_FULL` en `game.js`). La palanca o las flechas siempre mueven, y la ayuda no te cambia de lado. Corto o largo es al azar, y en el peloteo no se dibuja dónde va a picar.
   - la potencia (`src/power.js`, sólo la persona) es cuánto se mantiene apretado (`hold`): menos de `TAP` es un toque; carga sólo con una pelota viniendo y llena en `FULL`. Sin cargar (`null`) el golpe sale como siempre. Hasta `ab.good` (según la habilidad) es zona buena; pasarse suma desvío y pifias. En la dejada es el largo y no tiene zona pasada. La muestran el anillo del botón y la barrita junto a tu jugador.
+- En el celular, `src/vibration.js` hace vibrar al apretar un golpe, al pasarse de fuerza y al pegarle (en iPhone no se puede). Además suena `press` y el botón queda hundido con un halo (`.btn.on`) mientras se aprieta.
 - Tu saque va en dos pasos (`serveAim` en `game.js`): te movés de costado (`serveWalk`), un golpe muestra el círculo (`game.preview()`, lo dibuja `src/view/aim.js`), la palanca o las flechas lo mueven, y otro golpe saca al soltar (mantenido, más fuerte). El círculo se pone rojo si te pasás de fuerza o si después del pique va a la malla, que es falta.
 
 ## Publicación

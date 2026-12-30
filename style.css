@@ -103,7 +103,6 @@ body.touch .hud { --b: max(44px, calc(12 * var(--u))); }
   background: rgba(255, 255, 255, .3); border: 2px solid rgba(255, 255, 255, .65); box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
 }
 .btn { position: absolute; border-radius: 50%; display: grid; place-items: center; font-weight: 700; letter-spacing: .04em; }
-.btn.on { transform: scale(.9); }
 /* Golpe abajo a la derecha y los otros tres en arco alrededor, lejos del borde para que llegue el pulgar */
 .btn.main {
   right: calc(8 * var(--u) + env(safe-area-inset-right)); bottom: calc(8 * var(--u) + env(safe-area-inset-bottom)); width: calc(16 * var(--u)); height: calc(16 * var(--u));
@@ -151,6 +150,8 @@ body.touch .meter { width: calc(15 * var(--u)); height: calc(2.2 * var(--u)); }
 
 /* Con un jugador o la pelota detrás, el botón se trasluce (se sigue pudiendo tocar) */
 .btn { transition: transform .08s, opacity .15s; }
+/* Apretado: se hunde y se prende un halo que asoma alrededor del dedo */
+.btn.on, .btn.main.on { transform: scale(.86); box-shadow: 0 0 0 calc(.6 * var(--u)) rgba(255, 255, 255, .9), 0 0 calc(5 * var(--u)) calc(2.5 * var(--u)) rgba(255, 255, 255, .5); }
 .btn.see { opacity: .32; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .keys { position: absolute; left: 50%; bottom: calc(1.5 * var(--u)); transform: translateX(-50%); white-space: nowrap; font-size: calc(2.1 * var(--u)); opacity: .55; }
 /* En la compu, cada golpe muestra su tecla */

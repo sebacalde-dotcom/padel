@@ -7,6 +7,7 @@ export class Input {
     this.stick = { x: 0, y: 0 };
     this.shot = null;
     this.held = null;         // con qué se dio el último golpe (el código de la tecla o el id del dedo), mientras sigue apretado
+    this.onPress = null;      // se apoyó el dedo en un botón de golpe
     this.onPause = null;
     this.onCamera = null;
 
@@ -24,15 +25,23 @@ export class Input {
     addEventListener('blur', () => { this.keys.clear(); this.release(); });
 
     for (const btn of document.querySelectorAll('[data-shot]')) {
+      let lift = 0;
       btn.addEventListener('pointerdown', e => {
         e.preventDefault();
         this.shot = btn.dataset.shot;
         this.held = e.pointerId;   // si hay otro dedo en un botón, manda el último
         try { btn.setPointerCapture(e.pointerId); } catch { /* el dedo ya se levantó */ }
-        btn.classList.add('on');
-        setTimeout(() => btn.classList.remove('on'), 160);
+        clearTimeout(lift);
+        btn.classList.add('on');   // queda hundido mientras se aprieta
+        this.onPress?.();
       });
-      for (const end of ['pointerup', 'pointercancel']) btn.addEventListener(end, e => this.letGo(e.pointerId));
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {   // el último, por si la pantalla cambia con el dedo apoyado
+        btn.addEventListener(end, e => {
+          this.letGo(e.pointerId);
+          lift = setTimeout(() => btn.classList.remove('on'), 90);   // un toque muy corto también se llega a ver
+        });
+      }
+      btn.addEventListener('contextmenu', e => e.preventDefault());   // mantener apretado no abre el menú del navegador
     }
     // Que un clic no les deje el foco a los botones de cámara y pausa: si no, Enter o espacio los apretarían
     for (const id of ['camBtn', 'pauseBtn']) document.getElementById(id).addEventListener('mousedown', e => e.preventDefault());
