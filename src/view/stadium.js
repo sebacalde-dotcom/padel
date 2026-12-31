@@ -1,7 +1,8 @@
-// El estadio alrededor de la cancha: cielo de atardecer, piso, tribunas con público, carteles y luces.
+// El estadio alrededor de la cancha: cielo, piso, tribunas con público, carteles y luces.
 // Es sólo decorado. No hay tribuna detrás de tu fondo porque la cámara nunca mira para ahí.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LAMP, glows, nightSky } from './night.js';
 
 const C = {
   apron: '#1b4384', apronDark: '#15366c', cream: 0xe9eef6, brick: 0x1f3f74, brickDark: 0x1a3461,
@@ -24,41 +25,53 @@ const canvas = (w, h, draw) => {
 };
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
-export function buildStadium(scene) {
+// ambience: 'dia', 'atardecer' o 'noche' · light: versión liviana, para el celular
+export function buildStadium(scene, ambience, light) {
+  const night = ambience === 'noche';
   const group = new THREE.Group();
   const crowd = new Crowd();
-  group.add(sky(), ground());
+  group.add(night ? nightSky() : sky(SKIES[ambience]), ground());
   // Tribunas: dos laterales y la del fondo rival
   const length = END_Z + 15;
   for (const s of [-1, 1]) {
-    const side = stand(length, SIDE_ROWS, crowd, s);
+    const side = stand(length, SIDE_ROWS, crowd, s, night);
     side.position.set(s * SIDE_X, 0, (END_Z - 15) / 2);
     side.rotation.y = s * Math.PI / 2;
     group.add(side);
   }
-  const end = stand(SIDE_X * 2, END_ROWS, crowd, 0);
+  const end = stand(SIDE_X * 2, END_ROWS, crowd, 0, night);
   end.position.set(0, 0, END_Z);
   group.add(end);
   group.updateMatrixWorld(true);
-  group.add(crowd.build(), corners(), furniture(), bigSign());
+  group.add(crowd.build(), corners(ambience), furniture(), bigSign(night));
+  if (night) group.add(glows(light));
   scene.add(group);
-  return { update: (dt) => crowd.update(dt), cheer: (k) => crowd.cheer(k) };
+  const dispose = () => {
+    scene.remove(group);
+    group.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); if (o.isInstancedMesh) o.dispose(); });
+  };
+  return { update: (dt) => crowd.update(dt), cheer: (k) => crowd.cheer(k), dispose };
 }
 
 // ---------- Cielo y piso ----------
-function sky() {
+// Colores del cielo (de arriba al horizonte), nubes (verde y azul mínimos, y cuánto se notan) y siluetas lejanas
+const SKIES = {
+  dia: { sky: [[0, '#1c63bd'], [0.6, '#4a97e0'], [0.85, '#9ccbf0'], [0.97, '#d9ecf8']], cloud: [240, 245, 0.3], far: ['#8fa9c4', '#5f7f88'] },
+  atardecer: { sky: [[0, '#274a94'], [0.45, '#6f7fc0'], [0.65, '#d79aa8'], [0.82, '#ffb27c'], [0.96, '#ff8f55']], cloud: [170, 130, 0.2], far: ['#b9727a', '#84506a'] },
+};
+function sky({ sky, cloud: [green, blue, seen], far }) {
   const tex = canvas(1024, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h * 0.56);
-    gr.addColorStop(0, '#1f56a6'); gr.addColorStop(0.6, '#4a8fd6'); gr.addColorStop(0.78, '#a8c8e4'); gr.addColorStop(0.88, '#ffd9ae'); gr.addColorStop(0.96, '#ffa869');
+    sky.forEach(([at, color]) => gr.addColorStop(at, color));
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
     // Nubes alargadas
     for (let i = 0; i < 26; i++) {
       const x = rnd() * w, y = h * (0.3 + rnd() * 0.17), r = 30 + rnd() * 90;
-      g.fillStyle = `rgba(255,${200 + (rnd() * 40 | 0)},${170 + (rnd() * 40 | 0)},${0.12 + rnd() * 0.16})`;
+      g.fillStyle = `rgba(255,${Math.min(255, green + (rnd() * 40 | 0))},${Math.min(255, blue + (rnd() * 40 | 0))},${seen + rnd() * 0.16})`;
       for (const dx of [-w, 0, w]) { g.beginPath(); g.ellipse(x + dx, y, r, 4 + r * 0.07, 0, 0, Math.PI * 2); g.fill(); }
     }
     // Edificios y árboles lejanos
-    for (const [color, top, step] of [['#b9727a', 34, 26], ['#84506a', 22, 18]]) {
+    for (const [color, top, step] of [[far[0], 34, 26], [far[1], 22, 18]]) {
       g.fillStyle = color;
       for (let x = 0; x < w; x += step) g.fillRect(x, h * 0.53 - rnd() * top - 6, step + 1, h);
     }
@@ -155,7 +168,7 @@ function signs() {
 }
 
 // Tribuna a lo largo de x, con el frente en z = 0 y las filas subiendo hacia +z
-function stand(length, rows, crowd, seed) {
+function stand(length, rows, crowd, seed, night) {
   const group = new THREE.Group();
   const add = (geos, color, extra) => {
     const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra }));
@@ -181,7 +194,10 @@ function stand(length, rows, crowd, seed) {
   add(seats, C.seat);
   add(stairs, C.cream);
   add([box(length, top + 1.3, 0.4, 0, (top + 1.3) / 2, back + 0.2), box(length, WALL_H, 0.3, 0, WALL_H / 2, 0.2)], C.brick);
-  trims.push(box(length, 0.1, 0.44, 0, WALL_H + 0.05, 0.2), box(length, 0.16, 0.56, 0, top + 1.36, back + 0.2));
+  const edge = box(length, 0.1, 0.44, 0, WALL_H + 0.05, 0.2);
+  if (night) add([edge], 0x0a1a3a, { emissive: 0x3aa8ff, emissiveIntensity: 1.6 });   // de noche, una línea de luz sobre los carteles
+  else trims.push(edge);
+  trims.push(box(length, 0.16, 0.56, 0, top + 1.36, back + 0.2));
   add(trims, C.cream);
   // Baranda
   const rail = [box(length, 0.05, 0.05, 0, WALL_H + 0.6, 0.2)];
@@ -195,15 +211,15 @@ function stand(length, rows, crowd, seed) {
     for (let j = 0; j < 4; j++) uv.setX(j, (k + uv.getX(j)) / 2);
     panels.push(geo.rotateY(Math.PI).translate(-length / 2 + (i + 0.5) * w, WALL_H / 2, 0.04));
   }
-  add(panels, 0xffffff, { map: signs(), roughness: 0.7 });
+  add(panels, 0xffffff, { map: signs(), roughness: 0.7, ...(night && { emissive: 0xffffff, emissiveMap: signs(), emissiveIntensity: 0.42 }) });   // de noche, carteles con luz propia
   return group;
 }
 
 // Cartel grande, arriba de la tribuna del fondo
-function bigSign() {
+function bigSign(night) {
   const group = new THREE.Group(), z = END_Z + 0.35 + END_ROWS * ROW.depth, y = WALL_H + END_ROWS * ROW.rise + 3.2;
   const geo = new THREE.PlaneGeometry(13, 3.25), uv = geo.attributes.uv;
-  for (let i = 0; i < 4; i++) uv.setX(i, uv.getX(i) / 2);   // la mitad de fondo blanco
+  for (let i = 0; i < 4; i++) uv.setX(i, (uv.getX(i) + (night ? 1 : 0)) / 2);   // la mitad de fondo blanco; de noche, la oscura, que no encandila
   const face = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: signs(), color: 0xf2f2f2, toneMapped: false, fog: false }));
   face.rotation.y = Math.PI;
   face.position.set(0, y, z - 0.2);
@@ -213,7 +229,8 @@ function bigSign() {
 }
 
 // Torres en las esquinas del fondo, con los reflectores
-function corners() {
+function corners(ambience) {
+  const night = ambience === 'noche';
   const group = new THREE.Group(), bricks = [], creams = [], steel = [], lamps = [];
   for (const s of [-1, 1]) {
     const x = s * (SIDE_X + 4.9), z = END_Z + 5.5;
@@ -228,7 +245,7 @@ function corners() {
   add(bricks, new THREE.MeshStandardMaterial({ color: C.brickDark, roughness: 0.95 }));
   add(creams, new THREE.MeshStandardMaterial({ color: C.cream, roughness: 0.9 }));
   add(steel, new THREE.MeshStandardMaterial({ color: C.steel, roughness: 0.6 }));
-  add(lamps, new THREE.MeshBasicMaterial({ color: 0xfff3cf, toneMapped: false }));
+  add(lamps, new THREE.MeshBasicMaterial({ color: night ? LAMP : ambience === 'dia' ? 0xc4cdd8 : 0xfff3cf, toneMapped: false, fog: !night }));
   return group;
 }
 

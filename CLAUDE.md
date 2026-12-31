@@ -10,6 +10,8 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
 - No hay build ni dependencias: son módulos ES, y Three.js 0.170 se carga desde jsDelivr con un import map (en `index.html`).
 - Con `?demo` juegan los cuatro solos; `?demo&warp=8` además adelanta 8 s de partido (sirve para capturas).
 - `?equipo=fer,tincho,jochi,gato` fija las parejas (vos, compañero, rivales), `?equipo=fer,tincho` arma un 1 contra 1 y `?elegir=fer` abre directo la pantalla del sorteo. `?modo=1v1|2v2` fija el modo (con `?demo` y `?elegir`).
+- `?hora=20:30` juega como si fuera esa hora y `?ambiente=dia|atardecer|noche` fija el ambiente.
+- `node test/hora.mjs` prueba cuándo es de día, atardecer o noche.
 
 ## Modos
 - Hay 2 contra 2 y 1 contra 1. No hay un dato aparte: el modo sale del largo del `lineup` que recibe `Game` (4: `[vos, compañero, rival, rival]`; 2: `[vos, rival]`), y el resultado queda en `game.score.winner`. En el código, `game.singles`.
@@ -62,7 +64,9 @@ El juego se llama **Padel Park** (sin tilde, así lo eligió el usuario). La car
   - `maqueta/golpe-grabado.html` compara cada golpe sin lo grabado y con lo grabado (`?golpe=reves&pelota=lejos&t=0&ver=costado`).
   - `src/view/camera.js`, las cámaras: Principal, Cerca y TV (botón o tecla C; los números de cada una están arriba del archivo). `?camara=principal|cerca|tv` fija una, para capturas.
   - En el celular (`pointer: coarse`) los botones de golpe van metidos hacia adentro. Para que no tapen a tu compañero, la imagen se corre a la izquierda (`SHIFT` en `main.js`) y Principal y Cerca siguen menos de costado y abren un poco más (`PHONE` en `camera.js`). Si igual un jugador o la pelota queda detrás de un botón, se trasluce (`Hud.cover`).
-  - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y luces.
+  - `src/view/stadium.js` es el decorado: cielo, tribunas, público, carteles (publicidad de seventeen, a pedido del usuario) y reflectores.
+  - Ambiente: `src/daytime.js` (sin DOM ni Three.js) dice si es día, atardecer o noche según el sol de Buenos Aires (siempre esa ciudad, sin internet). `setAmbience` en `main.js` lo aplica al empezar cada partido, no en el medio. Las luces de cada uno están en `src/view/lights.js` y lo que se ve sólo de noche, en `src/view/night.js`. `src/view/glow.js` (resplandor y ajuste de color) va sólo de noche y en la compu; si no llega a 40 cuadros por segundo, se saca solo.
+  - La pelota no lleva estela: al usuario no le gustó.
   - `retratos/` tiene las imágenes de las tarjetas. Se hacen con `src/view/portraits.js`, que sólo corre en `maqueta/retratos.html`.
   - `src/menu.js` maneja las pantallas de elegir modo y jugador, y del sorteo del compañero y los rivales, que giran como un tragamonedas.
   - El teclado en las pantallas (inicio, elegir, sorteo, pausa y final) lo maneja `Hud.menuKey`: flechas o WASD mueven el foco, Enter o espacio eligen y Escape vuelve. Esas teclas no le llegan al juego.

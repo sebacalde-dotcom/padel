@@ -4,10 +4,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Game } from './game.js';
 import { GameCamera, CAMERAS } from './view/camera.js';
 import { predict, sideOf } from './physics.js';
+import { AMBIENCES, ambienceAt, parseHour } from './daytime.js';
 import { buildCourt } from './view/court.js';
 import { loadModels } from './view/model.js';
 import { loadClips } from './view/clips.js';
 import { buildStadium } from './view/stadium.js';
+import { buildLights } from './view/lights.js';
+import { Glow } from './view/glow.js';
 import { makePlayer, animatePlayer, disposePlayer } from './view/players.js';
 import { highFive } from './view/choque.js';
 import { ROSTER, TEAM_KITS, byId, drawLineup, DEFAULT_HEIGHT } from './roster.js';
@@ -24,6 +27,7 @@ import { GAMES, champion, create, load, lineupOf, myTeam, nextMatch, playsMine, 
 import { renderChampion, renderTournament } from './tournament-view.js';
 
 // ?demo: juegan los cuatro solos · ?warp=8: adelanta 8 s de partido (para capturas)
+// ?hora=20:30: juega como si fuera esa hora · ?ambiente=dia|atardecer|noche: lo fija
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo');
 
@@ -41,21 +45,31 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xc3cfe0, 45, 150);   // bruma, detrás de la cancha
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.3;
-scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x4d6f9e, 1.25));
-const sun = new THREE.DirectionalLight(0xffd7a0, 3.1);   // sol bajo: sombras largas
-sun.position.set(11, 12, -9);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 11, bottom: -11, near: 1, far: 40 });
-sun.shadow.camera.updateProjectionMatrix();
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.02;
-scene.add(sun);
 const court = buildCourt(scene, renderer);
-const stadium = buildStadium(scene);
+
+// Día, atardecer o noche, según la hora de Buenos Aires. Se decide al empezar cada partido y no cambia en el medio
+const forcedAmbience = AMBIENCES.find(a => a === params.get('ambiente')), testHour = parseHour(params.get('hora'));
+let ambience = null, lights = null, stadium = null;
+let glow = null, canGlow = true;   // el retoque final de la imagen: sólo de noche y en la compu (en el celular costaría fluidez)
+function setAmbience() {
+  const next = forcedAmbience ?? ambienceAt(new Date(), testHour);
+  if (next === ambience) return;
+  ambience = next;
+  if (lights) {
+    scene.remove(lights);
+    lights.traverse(o => { if (o.isLight) o.dispose(); });
+    stadium.dispose();
+  }
+  const night = ambience === 'noche';
+  lights = buildLights(scene, ambience, light());
+  stadium = buildStadium(scene, ambience, light());
+  court.setNight(night);
+  ballView.setNight(night);
+  glow?.dispose();
+  glow = night && canGlow && !light() ? new Glow(renderer) : null;
+  glow?.setSize(renderer.domElement.width, renderer.domElement.height);
+}
 
 // Los golpes grabados (son livianos). No se espera a que lleguen: mientras tanto, o si fallan, van las poses de moves.js
 loadClips();
@@ -65,6 +79,7 @@ let views = [], lineup = [];
 
 // lineup: [vos, compañero, rival, rival] o [vos, rival], tomados de ROSTER
 function setLineup(players) {
+  setAmbience();
   lineup = players;
   game.setLineup(players);
   views.forEach(disposePlayer);
@@ -77,6 +92,7 @@ function setLineup(players) {
   hud.names(players);
 }
 const ballView = new BallView(scene);
+setAmbience();
 const aimView = new AimView(scene);
 let intro = null;   // la cinemática de entrada, mientras dura
 
@@ -104,6 +120,7 @@ function nextCamera() {
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
+  glow?.setSize(renderer.domElement.width, renderer.domElement.height);
   // En el celular la cancha se corre a la izquierda (SHIFT unidades --u de style.css) y deja lugar a los botones
   view.resize(w / h, device.touch ? SHIFT * Math.min(h / 100, w * 0.0055) / w : 0);
   intro?.resize(w / h);
@@ -197,7 +214,8 @@ function draw(dt) {
   court.nearWall(view.amount.value, paused ? 0 : dt);
   stadium.update(dt);
   if (intro) playIntro(dt);
-  renderer.render(scene, intro?.camera ?? camera);
+  if (glow) glow.render(scene, intro?.camera ?? camera);
+  else renderer.render(scene, intro?.camera ?? camera);
   if (me && views.length) {
     views[0].head.getWorldPosition(tmp);
     tmp.y += 0.35;
@@ -238,10 +256,16 @@ function adaptQuality(seconds) {
   if (seconds > 0.25) return;   // volvió de otra pestaña: no cuenta
   slow += seconds;
   if (++frames < 90) return;
-  if (slow / frames > 0.025 && quality > 1) {
-    quality = Math.max(1, quality * 0.8);
-    renderer.setPixelRatio(quality);
-    resize();
+  if (slow / frames > 0.025) {
+    if (quality > 1) {
+      quality = Math.max(1, quality * 0.8);
+      renderer.setPixelRatio(quality);
+      resize();
+    } else if (glow) {   // ya no hay más nitidez para bajar: se saca el retoque de la imagen
+      glow.dispose();
+      glow = null;
+      canGlow = false;
+    }
   }
   slow = frames = 0;
 }
@@ -273,6 +297,7 @@ function fullscreen() {
     .catch(() => { /* no todos los navegadores lo permiten */ });
 }
 function start() {
+  setAmbience();   // en la revancha pudo haber cambiado la hora
   sound.unlock();
   game.score.target = inCup ? GAMES : 6;
   hud.tournament(inCup);

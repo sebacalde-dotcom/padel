@@ -6,7 +6,7 @@ import { HALF_W, HALF_L, SERVICE_Z, FENCE, netHeight } from '../physics.js';
 export function buildCourt(scene, renderer) {
   const enclosure = walls();
   scene.add(floor(renderer), net(), enclosure.group);
-  return { nearWall: enclosure.nearWall, hitNear: enclosure.hitNear };
+  return { nearWall: enclosure.nearWall, hitNear: enclosure.hitNear, setNight: enclosure.setNight };
 }
 
 function floor(renderer) {
@@ -166,5 +166,6 @@ function walls() {
     steelNear.opacity = 0.2 + 0.75 * k;
   };
   nearWall(0);
-  return { group, nearWall, hitNear: () => { flash = 1; } };
+  const setNight = on => { glassFar.opacity = on ? 0.24 : 0.5; };   // con los reflectores, un vidrio más opaco se ve gris
+  return { group, nearWall, hitNear: () => { flash = 1; }, setNight };
 }
