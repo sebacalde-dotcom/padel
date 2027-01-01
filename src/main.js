@@ -8,6 +8,7 @@ import { GameCamera, CAMERAS } from './view/camera.js';
 import { predict, sideOf } from './physics.js';
 import { AMBIENCES, ambienceAt, parseHour } from './daytime.js';
 import { buildCourt } from './view/court.js';
+import { Reflections } from './view/reflections.js';
 import { loadModels } from './view/model.js';
 import { loadClips } from './view/clips.js';
 import { buildStadium } from './view/stadium.js';
@@ -50,7 +51,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game
 // El presupuesto sólo afecta a la escena 3D, la interfaz sigue nítida.
 // La pantalla del celular es chica: entra en el presupuesto aun con escala 2.
 const qualityCap = () => Math.min(window.devicePixelRatio, options.quality === 'auto'
-  ? Math.min(device.touch ? 2 : 1, Math.max(0.75, Math.sqrt(1440000 / (innerWidth * innerHeight))))
+  ? Math.min(device.touch ? 2 : 1.5, Math.max(0.75, Math.sqrt((device.touch ? 1440000 : 2100000) / (innerWidth * innerHeight))))
   : ({low:1,mid:1.35,high:2})[options.quality] ?? 1);
 let quality = qualityCap();
 renderer.setPixelRatio(quality);
@@ -86,6 +87,17 @@ function setAmbience() {
   glow?.setSize(renderer.domElement.width, renderer.domElement.height);
 }
 
+// Los vidrios, los postes y las palas reflejan este estadio. La foto se saca al armar el partido, no al abrir el juego
+const reflections = new Reflections(renderer, scene);
+let reflected = null;
+function reflect() {
+  if (reflected !== ambience) {
+    reflections.capture([court.ground, stadium.group, lights], light() ? 128 : 256);
+    reflected = ambience;
+  }
+  reflections.apply();
+}
+
 // Los golpes grabados (son livianos). No se espera a que lleguen: mientras tanto, o si fallan, van las poses de moves.js
 loadClips();
 
@@ -105,6 +117,7 @@ function setLineup(players) {
     scene.add(v.root);
     return v;
   });
+  reflect();
   hud.names(players);
 }
 const ballView = new BallView(scene);
@@ -180,27 +193,55 @@ function aimTip() {
   hud.tip(`Si te parás a la derecha de la pelota, va a la izquierda\nMantené ${device.touch ? 'GOLPE' : 'J'} para pegar más fuerte`);
 }
 
+// De la velocidad de un choque (m/s) a una fuerza de 0 a 1, entre uno suave y uno fuerte
+const force = (speed, soft, hard) => Math.max(0, Math.min(1, (speed - soft) / (hard - soft)));
+
+// Marca dónde va a picar la pelota que viene hacia tu campo
+function markLanding() {
+  const land = predict(game.ball, 3).find(p => p.floor);
+  if (land && sideOf(land.z) === 0) ballView.showMarker(land.x, land.z);
+}
+
+// Cuánto sintió la paleta: cuenta la velocidad con la que sale la pelota y también con la que venía
+const blow = e => (e.incoming ? 0.6 * e.speed + 0.7 * e.incoming : e.speed);
+
 function handleEvents() {
   for (const e of game.events) {
     switch (e.type) {
       case 'hit': {
-        sound.play(e.shot === 'remate' ? 'smash' : 'hit');
-        if (e.player === 0 && !demo) buzz(e.shot === 'remate' ? 'smash' : 'hit');
+        const name = e.shot === 'remate' ? 'smash' : 'hit', k = force(blow(e), 7, 27);
+        sound.play(name, k);
+        if (e.player === 0 && !demo) buzz(name, k);
+        ballView.hit(game.ball.vx, game.ball.vy, game.ball.vz, k);
         ballView.hideMarker();
         hud.hint('');
         if (e.shot === 'saque' && !demo) aimTip();
-        // Marca dónde va a picar la pelota que viene hacia tu campo
-        const land = e.team === 1 && predict(game.ball, 3).find(p => p.floor);
-        if (land && sideOf(land.z) === 0) ballView.showMarker(land.x, land.z);
+        if (e.team === 1) markLanding();
         break;
       }
-      case 'floor': sound.play('floor'); ballView.hideMarker(); break;
-      case 'wall':
-        sound.play(e.glass ? 'glass' : 'mesh');
+      case 'floor': {
+        const k = force(e.speed, 1, 11);
+        sound.play('floor', k);
+        ballView.hit(0, 1, 0, k);
+        ballView.hideMarker();
+        break;
+      }
+      case 'wall': {
+        const k = force(e.speed, 1, 16);
+        sound.play(e.glass ? 'glass' : 'mesh', k);
+        ballView.hit(e.kind === 'side' ? 1 : 0, 0, e.kind === 'side' ? 0 : 1, k);
         if (e.glass && e.side === 0 && (e.kind === 'back' || game.ball.z < -6)) court.hitNear();
         break;
-      case 'net': sound.play('net'); break;
+      }
+      case 'net': {
+        const k = force(e.speed, 1, 10);
+        sound.play('net', k);
+        court.netHit(e.x, e.y, e.dir, 0.25 + 0.75 * k);   // aun despacio, algo se mueve
+        if (e.over && e.dir < 0 && game.state === 'rally') markLanding();   // la rozó y viene para tu lado: pica en otro lugar
+        break;
+      }
       case 'fault': hud.message('Falta', e.reason); break;
+      case 'let': hud.message('Se repite el saque', 'Rozó la red'); break;
       case 'serve-ready':
         hud.tip('',0);
         serveHint();
@@ -251,6 +292,7 @@ function draw(dt) {
   }
   if (!paused) view.update(game, dt, views[0]?.root.position);
   court.nearWall(view.amount.value, paused ? 0 : dt);
+  court.moveNet(paused ? 0 : dt);
   stadium.update(dt);
   if (intro) playIntro(dt);
   if (glow && !intro) glow.render(scene, camera);
@@ -300,7 +342,7 @@ function endIntro() {
 }
 
 // En automático también contamos los cuadros lentos que el promedio disimula.
-let slow = 0, frames = 0, fastRuns = 0, skipped = 0;
+let slow = 0, frames = 0, slowRuns = 0, fastRuns = 0, skipped = 0;
 let late = 0;
 function adaptQuality(seconds) {
   if (seconds > 0.25) return;   // volvió de otra pestaña: no cuenta
@@ -310,8 +352,10 @@ function adaptQuality(seconds) {
   const auto = options.quality === 'auto';
   // En el celular sólo baja si no llega a 40 cuadros por segundo, y nunca de 1: menos se ve borroso
   const strict = auto && !device.touch;
-  const minimum = strict ? 0.75 : 1;
-  const overloaded = strict ? slow / frames > 0.019 || late >= 6 : slow / frames > 0.025;
+  const minimum = strict && window.devicePixelRatio < 1.5 ? 0.75 : 1;   // en una pantalla muy nítida, menos de 1 se ve borroso
+  const heavy = strict ? slow / frames > 0.019 || late >= 6 : slow / frames > 0.025;
+  slowRuns = heavy ? slowRuns + 1 : 0;
+  const overloaded = heavy && (!strict || slowRuns >= 2);   // un tirón suelto no baja la nitidez
   if (overloaded) {
     fastRuns=0;
     if (quality > minimum) {
@@ -324,7 +368,7 @@ function adaptQuality(seconds) {
       canGlow = false;
     }
   }
-  if (!overloaded && slow / frames < .0185 && (!auto || late <= 1)) {
+  if (!heavy && slow / frames < .0185 && (!auto || late <= 1)) {
     if (++fastRuns >= 6) {
       fastRuns=0;
       if (quality < qualityCap() && (!auto || game.state !== 'rally')) {
@@ -471,6 +515,7 @@ function updateSettings(key) {
     renderer.setPixelRatio(quality);
     ambience=null;
     setAmbience();
+    if (views.length) reflect();
     resize();
   }
 }

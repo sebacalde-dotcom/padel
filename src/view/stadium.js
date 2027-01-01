@@ -50,7 +50,7 @@ export function buildStadium(scene, ambience, light) {
     scene.remove(group);
     group.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); if (o.isInstancedMesh) o.dispose(); });
   };
-  return { update: (dt) => crowd.update(dt), cheer: (k) => crowd.cheer(k), dispose };
+  return { group, update: (dt) => crowd.update(dt), cheer: (k) => crowd.cheer(k), dispose };
 }
 
 // ---------- Cielo y piso ----------
@@ -152,15 +152,16 @@ function seventeen(g, ink) {
   g.restore();
 }
 
-// Los carteles alternan fondo claro y fondo oscuro
+// Los tres carteles: seventeen sobre blanco, Padel Park y seventeen sobre oscuro
+const SIGNS = 3;
 let signTexture = null;
 function signs() {
-  signTexture ??= canvas(2048, 256, (g, w, h) => {
-    [['#ffffff', '#12404f'], ['#0d3a4a', '#ffffff']].forEach(([paper, ink], i) => {
-      g.fillStyle = paper; g.fillRect(i * w / 2, 0, w / 2, h);
+  signTexture ??= canvas(1024 * SIGNS, 256, (g, w, h) => {
+    [['#ffffff', '#12404f'], ['#0d3a4a', '#ffffff'], ['#0d3a4a', '#ffffff']].forEach(([paper, ink], i) => {
+      g.fillStyle = paper; g.fillRect(i * w / SIGNS, 0, w / SIGNS, h);
       g.save();
-      g.translate(i * w / 2 + 22, 104); g.scale(0.58, 0.58);
-      if (i === 0) seventeen(g, ink);
+      g.translate(i * w / SIGNS + 22, 104); g.scale(0.58, 0.58);
+      if (i !== 1) seventeen(g, ink);
       else {
         g.fillStyle = ink; g.font = 'italic 900 145px sans-serif';
         g.fillText('PADEL', 185, 52);
@@ -212,8 +213,8 @@ function stand(length, rows, crowd, seed, night) {
   // Carteles sobre el muro, mirando a la cancha
   const n = Math.round(length / 5.8), w = length / n, panels = [];
   for (let i = 0; i < n; i++) {
-    const geo = new THREE.PlaneGeometry(w - 0.04, WALL_H - 0.12), uv = geo.attributes.uv, k = seed ? i % 2 : 1;   // detrás de los rivales, sólo oscuros: ellos y la pelota resaltan
-    for (let j = 0; j < 4; j++) uv.setX(j, (k + uv.getX(j)) / 2);
+    const geo = new THREE.PlaneGeometry(w - 0.04, WALL_H - 0.12), uv = geo.attributes.uv, k = i % 2 ? 1 : seed ? 0 : 2;   // detrás de los rivales, sólo oscuros: ellos y la pelota resaltan
+    for (let j = 0; j < 4; j++) uv.setX(j, (k + uv.getX(j)) / SIGNS);
     panels.push(geo.rotateY(Math.PI).translate(-length / 2 + (i + 0.5) * w, WALL_H / 2, 0.04));
   }
   add(panels, 0xffffff, { map: signs(), roughness: 0.7, ...(night && { emissive: 0xffffff, emissiveMap: signs(), emissiveIntensity: 0.42 }) });   // de noche, carteles con luz propia
@@ -224,7 +225,7 @@ function stand(length, rows, crowd, seed, night) {
 function bigSign(night) {
   const group = new THREE.Group(), z = END_Z + 0.35 + END_ROWS * ROW.depth, y = WALL_H + END_ROWS * ROW.rise + 3.2;
   const geo = new THREE.PlaneGeometry(13, 3.25), uv = geo.attributes.uv;
-  for (let i = 0; i < 4; i++) uv.setX(i, (uv.getX(i) + (night ? 1 : 0)) / 2);   // la mitad de fondo blanco; de noche, la oscura, que no encandila
+  for (let i = 0; i < 4; i++) uv.setX(i, (uv.getX(i) + (night ? 1 : 0)) / SIGNS);   // el de fondo blanco; de noche, el de Padel Park, que no encandila
   const face = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: signs(), color: 0xf2f2f2, toneMapped: false, fog: false }));
   face.rotation.y = Math.PI;
   face.position.set(0, y, z - 0.2);

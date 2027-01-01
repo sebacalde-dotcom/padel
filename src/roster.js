@@ -109,8 +109,8 @@ export const STYLES = {
   equilibrado: { ...BASE, label: 'Equilibrado' },
   // Sube seguido, remata casi todo y busca definir; queda expuesto al globo
   atacante: {
-    ...BASE, label: 'Atacante', remate: 0.95, zonaRemate: 6.5, globoApurado: 0.3, globoRed: 0.25, globoFondo: 0.08,
-    dejada: 0.15, subirDesde: 6, subirComodo: 0.55, red: 3.1, ancho: 1,
+    ...BASE, label: 'Atacante', remate: 0.85, zonaRemate: 6, globoApurado: 0.3, globoRed: 0.25, globoFondo: 0.08,
+    dejada: 0.15, subirDesde: 6, subirComodo: 0.4, red: 3.4, ancho: 0.94,
   },
   // Se queda atrás, tira globos y pelotas profundas, arriesga poco y espera el error
   defensor: {

@@ -391,7 +391,7 @@ export function animatePlayer(v, p, dt, game) {
   // salió: no la perseguimos ni modificamos la posición que guardó el juego.
   if (struck && meet && act.t > 0) {
     const reach = act.kind === 'dejada' ? 0.045 : volley ? 0.085 : 0.15;
-    const travel = reach * (1 - (1 - act.t / release) ** 3);
+    const travel = reach * (1 - 0.6 * Math.max(0, swing.heavy ?? 0)) * (1 - (1 - act.t / release) ** 3);   // si venía fuerte, la pala cede
     const lift = act.kind === 'remate' ? -0.7 : act.kind === 'globo' ? 0.85 : 0.22;
     // En el fondo el brazo termina cruzando el cuerpo. La volea es corta.
     const across = act.kind === 'golpe' && !volley ? (act.side === 'reves' ? -.55 : .55) : 0;

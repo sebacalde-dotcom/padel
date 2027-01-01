@@ -25,7 +25,7 @@ function play(lineup, rand, autopilot = false) {
   const game = new Game({ demo: !autopilot, rand, lineup });
   const me = autopilot ? game.human : null;
   const reasons = {}, shots = {}, rallies = [];
-  let time = 0, rally = 0, faults = 0, mishits = 0, mine = 0, server = 0;
+  let time = 0, rally = 0, faults = 0, lets = 0, roces = 0, mishits = 0, mine = 0, server = 0;
   const per = lineup.map(() => ({}));   // por jugador: qué golpes usa, cuánto está en la red, cuánto corre y pifia
   let mishit = false;
 
@@ -59,11 +59,13 @@ function play(lineup, rand, autopilot = false) {
         mishit = false;
       }
       if (e.type === 'mishit') { mishits++; mishit = true; }
+      if (e.type === 'let') lets++;
+      if (e.type === 'net' && e.over) roces++;
       if (e.type === 'fault') { faults++; count(reasons, `Falta: ${e.reason}`); }
       if (e.type === 'point') { count(reasons, e.reason); rallies.push(rally); rally = 0; if (e.winner === serving) server++; }
     }
   }
-  return { game, per, reasons, shots, rallies, time, faults, mishits, mine, server, done: game.state === 'match' };
+  return { game, per, reasons, shots, rallies, time, faults, lets, roces, mishits, mine, server, done: game.state === 'match' };
 }
 
 for (const seed of [1, 2, 3]) {
@@ -83,7 +85,7 @@ for (const seed of [1, 2, 3]) {
   console.log(`  ${r.done ? `ganó el equipo ${r.game.score.winner}` : 'NO TERMINÓ'} ${r.game.score.games.join('-')} · ${puntos} puntos en ${(r.time / 60).toFixed(1)} min`);
   console.log(`  golpes por punto: promedio ${avg.toFixed(1)}, máximo ${Math.max(...r.rallies)}`);
   console.log(`  puntos ganados con un buen golpe: ${ganados} (${pct(ganados)}) · a la red: ${red} (${pct(red)}) · a la pared: ${pared} (${pct(pared)})`);
-  console.log(`  golpes: ${JSON.stringify(r.shots)} · pifias: ${r.mishits} · faltas de saque: ${r.faults}`);
+  console.log(`  golpes: ${JSON.stringify(r.shots)} · pifias: ${r.mishits} · faltas de saque: ${r.faults} · roces que pasaron: ${r.roces}, saques repetidos: ${r.lets}`);
 }
 
 // Un partido con el jugador 0 manejado por un "humano" automático, para probar controles y saque

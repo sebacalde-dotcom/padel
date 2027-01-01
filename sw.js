@@ -1,6 +1,6 @@
 // Modo sin conexión: guarda la app (y Three.js la primera vez que se baja).
 // Primero intenta la red, así se ven los cambios; si no hay conexión usa lo guardado.
-const CACHE = 'padel-v43';
+const CACHE = 'padel-v50';
 // Los modelos de modelos/ no van acá: pesan, y se guardan solos la primera vez que se usan
 const APP = [
   'movimientos/pasos.js',
@@ -8,7 +8,7 @@ const APP = [
   './', 'index.html', 'style.css', 'park.css', 'icons/portada.svg', 'src/extras.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'src/main.js', 'src/game.js', 'src/physics.js', 'src/shots.js', 'src/power.js', 'src/rules.js', 'src/ai.js',
   'src/input.js', 'src/device.js', 'src/hud.js', 'src/sound.js', 'src/vibration.js', 'src/menu.js', 'src/roster.js', 'src/tournament.js', 'src/tournament-view.js',
-  'src/daytime.js', 'src/view/lights.js', 'src/view/night.js', 'src/view/glow.js', 'src/view/court.js', 'src/view/stadium.js', 'src/view/camera.js', 'src/view/players.js', 'src/view/moves.js', 'src/view/hands.js', 'src/view/choque.js', 'src/view/ball.js', 'src/view/aim.js', 'src/view/character.js', 'src/view/model.js', 'src/view/clips.js', 'src/view/intro.js', 'src/errors.js',
+  'src/daytime.js', 'src/view/lights.js', 'src/view/night.js', 'src/view/glow.js', 'src/view/court.js', 'src/view/reflections.js', 'src/view/stadium.js', 'src/view/camera.js', 'src/view/players.js', 'src/view/moves.js', 'src/view/hands.js', 'src/view/choque.js', 'src/view/ball.js', 'src/view/aim.js', 'src/view/character.js', 'src/view/model.js', 'src/view/clips.js', 'src/view/intro.js', 'src/errors.js',
   'movimientos/derecha.json', 'movimientos/reves.json', 'movimientos/volea-derecha.json', 'movimientos/volea-reves.json', 'movimientos/remate.json',
   'retratos/pajaro.webp', 'retratos/jochi.webp', 'retratos/paloma.webp', 'retratos/fer.webp', 'retratos/tincho.webp', 'retratos/gato.webp',
 ];

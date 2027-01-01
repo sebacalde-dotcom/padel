@@ -14,10 +14,18 @@ export const FENCE = 2.5;           // alto del alambrado lateral (el reglamento
 
 const DRAG = 0.016;                 // arrastre cuadrático (1/m)
 const SPIN_ACCEL = 4;               // caída extra con liftado, o sustentación con cortado, a 20 m/s
-const FLOOR_E = 0.74;               // FIP: soltada desde 2,54 m rebota entre 1,35 y 1,45 m
-const GLASS = { e: 0.78, keep: 0.9 };
+// e: cuánta velocidad devuelve. grip: cuánto agarra a la pelota (0, resbala como en hielo)
+const TURF = { e: 0.76, grip: 0.3 };   // FIP: soltada desde 2,54 m rebota entre 1,35 y 1,45 m
+const GLASS = { e: 0.78, grip: 0.2, turn: 5 };   // turn: cuánto más se nota el giro en el vidrio que en el aire
+const SPIN_SPEED = 7;               // con efecto 1, a qué velocidad gira el borde de la pelota (m/s)
+const SPIN_KEEP = 0.1;              // cuánto giro le queda después de picar o de pegar en el vidrio
 const MESH = { e: 0.3, keep: 0.55, jitter: 1.4 };
 const STEP = 1 / 240;
+// La faja de la red. Si la pelota la toca con la parte de abajo, la roza: pierde velocidad, salta un poco y puede pasar
+export const TAPE = {
+  low: 0.25,      // desde qué altura es un roce: centro de la pelota sobre la faja, en radios. Más abajo, la red la frena
+  soft: 0.6,      // cuánto empuja la faja: cede, así que menos que algo duro
+};
 
 export const netHeight = x => 0.88 + 0.04 * Math.min(1, (x / HALF_W) ** 2);
 export const sideOf = z => (z < 0 ? 0 : 1);
@@ -45,7 +53,8 @@ export function fly(b, h) {
 }
 
 // Avanza dt segundos y agrega a `events` lo que pasó:
-// floor (pique), wall (pared), net (red), cross (pasó la red), out (salió), stop (se frenó)
+// floor (pique), wall (pared), net (red; con `over`, la rozó y pasó), cross (pasó la red), out (salió), stop (se frenó).
+// `speed` es con cuánta velocidad chocó (m/s): lo usan el sonido y el dibujo, no las reglas.
 export function stepBall(b, dt, events = [], rand = Math.random) {
   const n = Math.max(1, Math.ceil(dt / STEP - 1e-9));
   const h = dt / n;
@@ -64,16 +73,63 @@ export function stepBall(b, dt, events = [], rand = Math.random) {
   return events;
 }
 
+// A qué altura estaba la pelota justo sobre la red: el paso la deja un poco más allá
+export const atNet = b => b.y - b.vy * b.z / b.vz;
+
 function net(b, pz, events) {
   if ((pz < 0) === (b.z < 0) || Math.abs(b.x) > HALF_W) return;
-  if (b.y - R < netHeight(b.x)) {
+  const dir = pz < 0 ? 1 : -1;   // hacia dónde va la pelota, y hacia dónde empuja a la red
+  const over = (atNet(b) - netHeight(b.x)) / R;   // 1: pasa justo sin tocar
+  if (over < 1 && over >= TAPE.low) {
+    if (!b.blind) graze(b, over, dir, events);
+    else events.push({ type: 'cross', to: sideOf(b.z) });
+  } else if (over < 1) {
+    const speed = Math.abs(b.vz);
     b.z = pz < 0 ? -R : R;
     b.vz *= -0.1; b.vx *= 0.3; b.vy = Math.min(b.vy, 0) * 0.3;
     b.spin = 0;
-    events.push({ type: 'net', x: b.x, y: b.y });
+    events.push({ type: 'net', x: b.x, y: b.y, speed, dir });
   } else {
     events.push({ type: 'cross', to: sideOf(b.z) });
   }
+}
+
+// El roce empuja a la pelota hacia arriba y hacia atrás: mucho si le da de lleno, apenas si la acaricia
+function graze(b, over, dir, events) {
+  const up = over, back = Math.sqrt(1 - over * over);
+  const into = b.vz * dir * back - b.vy * up;   // con cuánta velocidad se mete en la faja
+  if (into > 0) {
+    b.vz -= dir * back * into * TAPE.soft;
+    b.vy += up * into * TAPE.soft;
+    b.spin *= 0.3;
+  }
+  const passes = b.vz * dir > 0;
+  if (!passes) b.z = -dir * R;   // muy bombeada: no le alcanza y vuelve a caer de su lado
+  if (into > 0) events.push({ type: 'net', x: b.x, y: b.y, speed: into, dir, over: passes });
+  if (passes) events.push({ type: 'cross', to: sideOf(b.z) });
+}
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// Cuánta velocidad devuelve: un choque muy fuerte aplasta más la pelota y devuelve un poco menos
+const bounce = (surface, impact) => surface.e + clamp((7 - impact) * 0.01, -0.01, 0.03);
+
+// Cuánto frena una superficie a la pelota que la toca resbalando a `slip` m/s y choca a `impact`.
+// Si llega de punta, agarra y pierde parte de la velocidad; si llega rasante, patina y casi no la pierde.
+const rub = (surface, impact, slip) => Math.min(surface.grip * (1 + surface.e) * impact, 0.3 * slip);
+
+// Contra el vidrio la liftada trepa y la cortada se cae. n: el eje que choca; a: el que va a lo largo de la pared
+function glassBounce(b, n, a) {
+  const hs = Math.hypot(b.vx, b.vz), impact = Math.abs(b[n]);
+  const turn = clamp(b.spin * GLASS.turn, -1, 1) * SPIN_SPEED;
+  const into = turn * impact / hs, along = turn * b[a] / hs;   // el giro, hacia la pared y a lo largo
+  const slipY = b.vy - into, slip = Math.hypot(slipY, b[a]) || 1, k = rub(GLASS, impact, slip) / slip;
+  b.vy -= k * slipY;
+  b[a] -= k * b[a];
+  b[n] *= -bounce(GLASS, impact);
+  // Vuelve para el otro lado, pero sigue girando igual: la que iba liftada ahora va cortada
+  const back = Math.hypot(b.vx, b.vz) || 1;
+  b.spin = clamp((along * b[a] - (into + 1.5 * k * slipY) * Math.abs(b[n])) / back / SPIN_SPEED * SPIN_KEEP, -1, 1);
 }
 
 function wall(b, kind, events, rand) {
@@ -81,19 +137,19 @@ function wall(b, kind, events, rand) {
   const side = sideOf(b.z);
   if (b.y > w.top) { b.out = true; events.push({ type: 'out', side }); return; }
   const glass = b.y < w.glass;
-  const m = glass ? GLASS : MESH;
-  // La malla devuelve poco y hacia cualquier lado: sólo se altera lo tangencial
-  const j = glass ? 0 : m.jitter;
-  if (kind === 'side') {
-    b.x = Math.sign(b.x) * (HALF_W - R);
-    b.vx *= -m.e; b.vz = b.vz * m.keep + (rand() - 0.5) * j;
-  } else {
-    b.z = Math.sign(b.z) * (HALF_L - R);
-    b.vz *= -m.e; b.vx = b.vx * m.keep + (rand() - 0.5) * j;
+  const [n, a] = kind === 'side' ? ['vx', 'vz'] : ['vz', 'vx'];
+  const speed = Math.abs(b[n]);
+  if (kind === 'side') b.x = Math.sign(b.x) * (HALF_W - R);
+  else b.z = Math.sign(b.z) * (HALF_L - R);
+  if (glass) glassBounce(b, n, a);
+  else {
+    // La malla devuelve poco y hacia cualquier lado: sólo se altera lo tangencial
+    b[n] *= -MESH.e;
+    b[a] = b[a] * MESH.keep + (rand() - 0.5) * MESH.jitter;
+    b.vy = b.vy * MESH.keep + (rand() - 0.5) * MESH.jitter * 0.6;
+    b.spin = 0;
   }
-  b.vy = b.vy * m.keep + (rand() - 0.5) * j * 0.6;
-  b.spin *= 0.5;
-  events.push({ type: 'wall', side, glass, kind });
+  events.push({ type: 'wall', side, glass, kind, speed });
 }
 
 function floor(b, events) {
@@ -105,16 +161,18 @@ function floor(b, events) {
     b.vy = 0;
     if (!b.rolling) {
       b.rolling = true;
-      if (inside) events.push({ type: 'floor', x: b.x, z: b.z, side: sideOf(b.z), soft: true });
+      if (inside) events.push({ type: 'floor', x: b.x, z: b.z, side: sideOf(b.z), soft: true, speed: impact });
     }
     return;
   }
-  // El liftado sale hacia adelante; el cortado se frena
-  const keep = b.spin > 0.2 ? 0.84 : b.spin < -0.2 ? 0.5 : 0.74;
-  b.vy = impact * FLOOR_E;
+  // El liftado sale hacia adelante y el cortado se frena. Un tiro rasante patina; uno que cae de punta se clava más
+  const hs = Math.hypot(b.vx, b.vz), turn = b.spin * SPIN_SPEED, slip = hs - turn;
+  const lost = Math.sign(slip) * rub(TURF, impact, Math.abs(slip));
+  const keep = hs > 0 ? Math.max(0.1, 1 - lost / hs) : 0;
+  b.vy = impact * bounce(TURF, impact);
   b.vx *= keep; b.vz *= keep;
-  b.spin *= 0.4;
-  if (inside) events.push({ type: 'floor', x: b.x, z: b.z, side: sideOf(b.z) });
+  b.spin = clamp((turn + 1.5 * lost) / SPIN_SPEED * SPIN_KEEP, -1, 1);
+  if (inside) events.push({ type: 'floor', x: b.x, z: b.z, side: sideOf(b.z), speed: impact });
 }
 
 function roll(b, h, events) {
@@ -127,9 +185,10 @@ function roll(b, h, events) {
   }
 }
 
-// Trayectoria prevista sin el azar de la malla (para la IA y la marca de pique)
+// Trayectoria prevista sin el azar de la malla (para la IA y la marca de pique).
+// Tampoco avisa que va a rozar la red (blind): eso sorprende a todos.
 export function predict(ball, seconds = 2.6, dt = 1 / 60) {
-  const b = { ...ball }, path = [], ev = [];
+  const b = { blind: true, ...ball }, path = [], ev = [];
   for (let t = dt; t <= seconds && b.active; t += dt) {
     ev.length = 0;
     stepBall(b, dt, ev, () => 0.5);

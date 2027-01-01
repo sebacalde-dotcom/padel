@@ -1,7 +1,7 @@
 // Golpes: cada tipo tiene su forma de trayectoria (velocidad, altura y efecto).
 // solveShot calcula la velocidad inicial para que la pelota pique en el objetivo,
 // usando la misma física del juego (con aire y efecto), y la sube si no pasa la red.
-import { R, GRAVITY, fly, netHeight, predict } from './physics.js';
+import { R, GRAVITY, fly, atNet, netHeight, predict } from './physics.js';
 
 // depth: dónde pica, medido desde la red (m). spin: + liftado, - cortado.
 export const SHOTS = {
@@ -25,7 +25,7 @@ function flight(from, vx, vy, vz, spin) {
   while (t < 8) {
     const pz = b.z;
     fly(b, 1 / 240); t += 1 / 240;
-    if ((pz < 0) !== (b.z < 0)) clear = b.y - R - netHeight(b.x);
+    if ((pz < 0) !== (b.z < 0)) clear = atNet(b) - R - netHeight(b.x);
     if (b.y <= R && b.vy < 0) break;
   }
   return { x: b.x, z: b.z, t, clear };
@@ -74,6 +74,17 @@ export function solveShot(type, from, to, k = 0.5, power = 1) {
   return best;
 }
 
+// El mismo tiro, pero más alto o más bajo para que cruce la red justo a esa altura.
+// over: centro de la pelota sobre la faja, en radios (menos de 1, la toca)
+export function skimNet(from, v, over) {
+  let lo = v.vy - 12, hi = v.vy + 12;
+  for (let j = 0; j < 24; j++) {
+    const mid = (lo + hi) / 2, { clear } = flight(from, v.vx, mid, v.vz, v.spin);
+    if (clear === Infinity || clear < (over - 1) * R) lo = mid; else hi = mid;   // Infinity: picó antes de llegar
+  }
+  return { ...v, vy: (lo + hi) / 2 };
+}
+
 // Remate ganador: busca un pique que la saque de la cancha por arriba (por tres o por cuatro).
 // Sólo sale si la pelota está alta y cerca de la red. Devuelve null si desde ahí no se puede.
 export function winningSmash(from, dir, aim, power = 1) {
@@ -82,7 +93,7 @@ export function winningSmash(from, dir, aim, power = 1) {
   for (const [x, depth, k] of tries) {
     const v = solveShot('remate', from, { x, y: R, z: dir * depth }, k, power);
     let bounces = 0;
-    for (const p of predict({ ...from, ...v, active: true, out: false, rolling: false }, 1.8)) {
+    for (const p of predict({ ...from, ...v, active: true, out: false, rolling: false, blind: false }, 1.8)) {
       if (p.net || (bounces === 0 && p.wall)) break;
       if (p.floor && ++bounces > 1) break;
       if (p.out) { if (bounces === 1) return v; break; }

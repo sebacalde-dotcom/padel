@@ -5,6 +5,7 @@
 // Las animaciones están en players.js.
 // Medidas en metros. El personaje mira hacia +z: su derecha es -x.
 import * as THREE from 'three';
+import { shiny } from './reflections.js';
 
 // ---------- Formas (distancia a la superficie: negativa adentro) ----------
 const { hypot, max, min, abs, sin, cos, sqrt } = Math;
@@ -374,7 +375,7 @@ function settleShoulders({ joints: J }) {
 
 export function racket(color) {
   const g = new THREE.Group();
-  const face = new THREE.MeshStandardMaterial({ color, roughness: 0.35 }), dark = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.5 });
+  const face = shiny(new THREE.MeshStandardMaterial({ color, roughness: 0.3 }), 0.7), dark = shiny(new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.35 }), 0.9);
   const shape = new THREE.Shape(); shape.absellipse(0, 0, 0.128, 0.138, 0, Math.PI * 2);
   for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
     const x = i * 0.026 + (j % 2 ? 0.013 : 0), y = j * 0.024;

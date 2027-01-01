@@ -58,27 +58,29 @@ export class Sound {
     src.start(t); src.stop(t+1.2);
   }
 
-  play(name) {
+  // force (0 a 1): con cuánta fuerza fue el choque. Más fuerte suena más alto, más agudo y más seco
+  play(name, force = null) {
     if(name==='win'||name==='lose') this.applause();
     if(!options.volume) return;
     const c = this.ctx, s = SOUNDS[name];
     if (!c || !s || c.state !== 'running') return;
     const t = c.currentTime, out = c.createGain();
     const pitch=['hit','smash','floor','glass','mesh'].includes(name) ? .92+Math.random()*.16 : 1;
-    out.gain.setValueAtTime(s.vol * options.volume/100, t);
+    const loud = force === null ? 1 : .4 + .75*force, bright = pitch * (force === null ? 1 : .84 + .3*force);
+    out.gain.setValueAtTime(s.vol * loud * options.volume/100, t);
     out.gain.exponentialRampToValueAtTime(0.001, t + s.dur);
     out.connect(c.destination);
     const osc = c.createOscillator();
     osc.type = s.type;
-    osc.frequency.setValueAtTime(s.f*pitch, t);
-    osc.frequency.exponentialRampToValueAtTime(s.to*pitch, t + s.dur);
+    osc.frequency.setValueAtTime(s.f*bright, t);
+    osc.frequency.exponentialRampToValueAtTime(s.to*bright, t + s.dur);
     osc.connect(out);
     osc.start(t);
     osc.stop(t + s.dur);
     if (s.noise && this.noise) {
       const src = c.createBufferSource(), gain = c.createGain();
       src.buffer = this.noise;
-      gain.gain.value = s.noise;
+      gain.gain.value = s.noise * (force === null ? 1 : .5 + .8*force);
       src.connect(gain).connect(out);
       src.start(t);
       src.stop(t + s.dur);

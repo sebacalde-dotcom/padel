@@ -1,7 +1,7 @@
 // El partido: jugadores, pelota, saque, turnos y tanteo.
 // No dibuja nada: main.js lo muestra en 3D y test/sim.mjs lo corre sin pantalla.
 import { R, HALF_W, SERVICE_Z, sideOf, createBall, stepBall, predict } from './physics.js';
-import { SHOTS, solveShot, winningSmash } from './shots.js';
+import { SHOTS, solveShot, skimNet, winningSmash } from './shots.js';
 import { TAP, keyPower, charged, chargedDepth, maxDepth } from './power.js';
 import { Referee, Score } from './rules.js';
 import { maxHeight, findContact, chooseShot, chooseAim, chaseCost, basePosition, singlesPosition, avoidMate } from './ai.js';
@@ -23,6 +23,25 @@ const SERVE_AIM_SPEED = 3.2;         // a qué velocidad va el círculo (m/s)
 const SERVE_AIM_DEPTH = [3, 6.7];    // de lo más corto a lo más largo que se puede apuntar (m desde la red)
 // Lo que tarda de más el rival en leer cada golpe (s): el remate sorprende y la dejada engaña
 const SURPRISE = { remate: 0.36, dejada: 0.25 };
+// Roces en la red: cada cuánto un tiro sale justo a la altura de la faja. Lo que pasa después lo decide la física
+const SKIM = {
+  serve: 0.04,             // de los saques
+  miss: 0.12,              // de las pelotas que iban a la red
+  // A qué altura la tocan (ver TAPE en physics.js): de trabarse a apenas rozarla. El saque siempre pasa
+  over: [0.1, 0.95], serveOver: [0.35, 0.95],
+};
+// Los piques no son todos iguales: se tarda un poco más en leer cualquier pelota (s)
+const READ = 0.05;
+// Lo que siente la paleta según a qué velocidad llega la pelota. Con una normal no cambia nada
+export const PADDLE = {
+  normal: 11, span: 7,     // velocidad normal, y cuánto más rápida tiene que venir para sentirla del todo (m/s)
+  pace: 0.12,              // cuánta velocidad le presta al golpe una que viene a fondo; una lenta, al revés, obliga a hacer fuerza
+  deep: 0.5,               // y cuánto más al fondo la manda (0 a 1)
+  wild: 0.35,              // cuánto más se desvía el golpe
+  long: 0.7,               // cuánto más larga sale la dejada: cuesta matar una pelota rápida (m)
+};
+// De -0,45 (muy lenta) a 1 (a fondo)
+export const heaviness = speed => clamp((speed - PADDLE.normal) / PADDLE.span, -0.45, 1);
 const WRONG_FOOT = 0.05;   // y si la pelota va para el lado contrario al que corría
 
 // Ajustes del 1 contra 1: cada uno cubre solo los 10 m de ancho. Valen igual para vos y para la computadora.
@@ -34,9 +53,9 @@ export const SINGLES = {
   risk: 1.0,       // multiplica la probabilidad de pifiar
   // Solo, cada diferencia entre jugadores se paga entera. Cuánto pesa cada una (en dobles pesan del todo):
   legs: 0.26,       // la velocidad
-  punch: 0.25,     // la potencia
+  punch: 0.15,     // la potencia
   touch: 0.1,      // la habilidad para colocar, controlar, leer la pared y elegir
-  slips: 0.22,      // la habilidad para no pifiar
+  slips: 0.17,      // la habilidad para no pifiar
 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -175,7 +194,8 @@ export class Game {
       this.events.push(e);
       if (e.type === 'wall' && e.side !== this.ref.hitter) this.offWall = true;
       const res = this.state === 'rally' ? this.ref.judge(e) : null;
-      if (res) res.fault ? this.onFault(res) : this.onPoint(res);
+      if (res) res.let ? this.onLet() : res.fault ? this.onFault(res) : this.onPoint(res);
+      if (e.type === 'net' && e.over && this.ref.live) this.hitClock = 0;   // cambió de golpe: todos tienen que volver a leerla
     }
     if (this.state === 'rally' && this.timer > 45) this.onPoint({ winner: -1, reason: 'Se repite el punto' });
     if (this.state === 'point' && this.timer > (this.last?.info?.game ? 3 : 1.9)) this.nextPoint();   // más tiempo para festejar un game
@@ -412,9 +432,11 @@ export class Game {
     const b = this.ball, rand = this.rand, pressure = this.pressure(p), style = p.style;
     const type = this.shotType(shot, p.z, b.y, pressure);
     const ch = charged(shot, strength, p.ab);
-    const cfg = SHOTS[type], wild = p.ab.aim * (1 + pressure) * (ch?.wild ?? 1), driving = shot === 'golpe';
+    const cfg = SHOTS[type], driving = shot === 'golpe';
     const dir = p.team === 0 ? 1 : -1;   // hacia el campo rival
     const incoming = Math.hypot(b.vx, b.vy, b.vz), fast = clamp((incoming - 12) / 6, 0, 1);
+    const heavy = heaviness(incoming), shove = Math.max(0, heavy) * p.ab.strain;   // el hábil la controla mejor
+    const wild = p.ab.aim * (1 + pressure) * (ch?.wild ?? 1) * (1 + PADDLE.wild * shove);
     const comfy = pressure < 0.2 && fast === 0 && b.y > 0.6;
     // Las mañas del estilo (vos jugás con el equilibrado, que no tiene ninguna)
     const angle = driving && style.angulo > 0 && rand() < style.angulo;
@@ -422,16 +444,16 @@ export class Game {
     const wide = angle ? Math.sign(aim || 1) * 1.25 * this.spread * p.ab.width : this.wide(p, aim);
     const tx = clamp(wide + gauss(rand) * wild, -4.6, 4.6);
     let deep = rand();
-    if (driving) deep += (1 - deep) * style.profundo;
+    if (driving) deep += (1 - deep) * Math.max(style.profundo, PADDLE.deep * heavy);
     let depth = angle ? 3.4 + 1.4 * deep : cfg.depth[0] + (cfg.depth[1] - cfg.depth[0]) * deep;
     // Sin toque, la dejada queda larga y el globo corto y bajo
-    if (type === 'dejada') depth += 0.3 * p.ab.clumsy;
+    if (type === 'dejada') depth += 0.3 * p.ab.clumsy + PADDLE.long * shove;
     else if (type === 'globo') depth -= 0.2 * p.ab.clumsy * rand();
     if (ch) depth = chargedDepth(type, depth, ch, p.ab);
     const tz = dir * clamp(depth + gauss(rand) * wild * (type === 'dejada' ? 0.35 : 0.7), 0.8, maxDepth(type, ch));
     let k = tempo ? (tempo + 1) / 2 : rand();
     if (type === 'globo') k = clamp(k * (1 - 0.25 * p.ab.clumsy) + 0.15 * (2 - p.ab.clumsy), 0, 1);
-    let power = p.ab.power * (tempo < 0 ? 0.82 : 1);
+    let power = p.ab.power * (tempo < 0 ? 0.82 : 1) * (1 + PADDLE.pace * Math.min(0, heavy));
     if (comfy && driving) power += style.contra * Math.max(0, p.ab.power - 1);
     if (ch) {   // la fuerza la elegís vos, dentro de lo que te da la potencia de tu jugador
       k = type === 'globo' ? clamp(ch.power - 0.1 * p.ab.clumsy, 0, 1) : 0.5;
@@ -439,14 +461,17 @@ export class Game {
     }
     // Pifias: pocas en pelotas fáciles. Suben si llega apurado, si viene fuerte, muy baja o de la pared, o si el golpe es difícil
     const hard = 0.35 * pressure ** 2 * (p.human ? 0.6 : 1) + 0.07 * fast + (b.y < 0.4 ? 0.04 : 0) + (this.offWall ? 0.015 : 0);
-    let risk = p.ab.risk * 0.9 + hard * p.ab.strain + (shot === 'remate' || shot === 'dejada' ? 0.03 : 0);
+    let risk = p.ab.risk * 0.72 + hard * p.ab.strain + (shot === 'remate' || shot === 'dejada' ? 0.03 : 0);
     if (ch) risk = risk * ch.risk + ch.extra;
     const trouble = Math.max(pressure, fast);
     // En los puntos larguísimos la paciencia se acaba: así dos defensores no pelotean para siempre
     const tired = Math.max(0, ++this.exchange - 14) * 0.006;
     let v, weak = false;
     if (rand() < risk + tired) {
-      if (rand() < 0.55) {
+      const short = rand() < 0.55;
+      if (short && rand() < SKIM.miss) {
+        v = this.skim(solveShot(type, b, { x: tx, y: R, z: tz }, k, power));   // casi pasa: pega en la faja
+      } else if (short) {
         const dx = tx - b.x, dy = 0.35 - b.y, dz = -b.z, d = Math.hypot(dx, dy, dz);   // a la red
         v = { vx: dx / d * 14, vy: dy / d * 14, vz: dz / d * 14, spin: 0 };
       } else {
@@ -459,8 +484,8 @@ export class Game {
       v = solveShot('globo', b, { x: tx * 0.6, y: R, z: dir * (3.5 + 2 * rand()) }, 0);
     } else {
       // Con buena altura el remate puede irse por arriba: más seguido cuanto más potente es el jugador
-      if (shot === 'remate' && rand() < (ch?.smash ?? 0.65 + 1.5 * (p.ab.power - 1))) v = winningSmash(b, dir, aim, p.ab.power);
-      v ??= solveShot(type, b, { x: tx, y: R, z: tz }, k, power);
+      if (shot === 'remate' && rand() < (ch?.smash ?? 0.5 + 1.5 * (p.ab.power - 1))) v = winningSmash(b, dir, aim, p.ab.power);
+      v ??= this.borrowPace(type, { x: tx, y: R, z: tz }, k, power, heavy);
     }
     Object.assign(b, { vx: v.vx, vy: v.vy, vz: v.vz, spin: v.spin, rolling: false });
     this.ref.hit(p.team);
@@ -471,12 +496,26 @@ export class Game {
     const plan = this.plan[p.team];
     this.atNet[p.team] = !weak && (shot === 'globo' ? rand() < plan.subirTrasGlobo
       : Math.abs(p.z) < plan.subirDesde || (pressure < 0.2 && rand() < plan.subirComodo));
-    this.lateness = rand() * 0.08 + (SURPRISE[shot] ?? 0);
+    this.lateness = READ + rand() * 0.08 + (SURPRISE[shot] ?? 0);
     for (const q of this.players) q.wrongFoot = q.team !== p.team && Math.abs(q.vx) > 1 && (tx - q.x) * q.vx < 0;
     for (const q of this.players) q.misjudge = { x: gauss(rand) * 0.6 * q.ab.read, z: gauss(rand) * 1.2 * q.ab.read };
     const near = Math.abs(b.x - p.x) < 0.35;
-    p.swing = { kind: shot, t: 0.15, side: near && p.prep ? p.prep.side : this.swingSide(p), at: { x: b.x, y: b.y, z: b.z } };
-    this.events.push({ type: 'hit', player: p.id, team: p.team, shot, x: b.x, y: b.y, z: b.z });
+    p.swing = { kind: shot, t: 0.15, side: near && p.prep ? p.prep.side : this.swingSide(p), at: { x: b.x, y: b.y, z: b.z }, heavy };
+    this.events.push({ type: 'hit', player: p.id, team: p.team, shot, x: b.x, y: b.y, z: b.z, speed: Math.hypot(b.vx, b.vy, b.vz), incoming });
+  }
+
+  // El mismo tiro, a la altura de la faja
+  skim(v, from = this.ball, [low, high] = SKIM.over) { return skimNet(from, v, low + (high - low) * this.rand()); }
+
+  // El golpe, con la velocidad que le presta una pelota fuerte: toda la que se pueda sin que se vaya a la red
+  borrowPace(type, to, k, power, heavy) {
+    const plain = solveShot(type, this.ball, to, k, power), speed = v => Math.hypot(v.vx, v.vz);
+    if (heavy <= 0) return plain;
+    for (const part of [1, 0.65, 0.3]) {
+      const v = solveShot(type, this.ball, to, k, power * (1 + PADDLE.pace * heavy * part));
+      if (speed(v) > speed(plain)) return v;
+    }
+    return plain;
   }
 
   // Antes de sacar te movés de costado dentro de tu lado. Eligiendo dónde sacar, te quedás quieto
@@ -538,8 +577,8 @@ export class Game {
   }
 
   // ¿Esa pelota pica una vez y toca la malla antes del segundo pique?
-  hitsMesh(ball) {
-    for (let t = 0, bounces = 0; t < 3; t += 1 / 60) {
+  hitsMesh(ball, bounces = 0) {
+    for (let t = 0; t < 3; t += 1 / 60) {
       for (const e of stepBall(ball, 1 / 60, [], () => 0.5)) {
         if (e.type === 'wall') return !e.glass;
         if (e.type === 'out' || (e.type === 'floor' && ++bounces === 2)) return false;
@@ -565,6 +604,7 @@ export class Game {
   // Sale el saque con la velocidad v
   launchServe(v) {
     const s = this.server, b = this.ball;
+    if (this.rand() < SKIM.serve) v = this.skim(v, { ...b, y: 0.85 }, SKIM.serveOver);
     Object.assign(b, { y: 0.85, active: true, out: false, rolling: false, vx: v.vx, vy: v.vy, vz: v.vz, spin: v.spin });
     this.serveAim = null;
     this.ref.startServe(s.team, this.box);
@@ -573,7 +613,7 @@ export class Game {
     for (const q of this.players) q.wrongFoot = false;
     this.state = 'rally';
     this.timer = 0;
-    this.events.push({ type: 'hit', player: s.id, team: s.team, shot: 'saque', x: b.x, y: b.y, z: b.z });
+    this.events.push({ type: 'hit', player: s.id, team: s.team, shot: 'saque', x: b.x, y: b.y, z: b.z, speed: Math.hypot(b.vx, b.vy, b.vz) });
   }
 
   onPoint(res) {
@@ -584,6 +624,14 @@ export class Game {
     this.last = { ...res, info };
     if (info) this.pointNo = info.game ? 0 : this.pointNo + 1;
     this.events.push({ type: 'point', winner: res.winner, reason: res.reason, info });
+  }
+
+  // El saque rozó la red y entró: se repite, y no cuenta como falta. Si además iba a la malla, es falta
+  onLet() {
+    if (this.hitsMesh({ ...this.ball }, 1)) return this.onFault({ reason: 'El saque tocó la malla' });
+    this.state = 'fault';
+    this.timer = 0;
+    this.events.push({ type: 'let' });
   }
 
   onFault(res) {

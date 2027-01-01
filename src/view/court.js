@@ -2,12 +2,52 @@
 // Las medidas son las mismas que usa la física (src/physics.js).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { shiny, reflectFromPlace } from './reflections.js';
 import { HALF_W, HALF_L, SERVICE_Z, FENCE, netHeight } from '../physics.js';
 
 export function buildCourt(scene, renderer) {
-  const enclosure = walls();
-  scene.add(floor(renderer), net(), enclosure.group);
-  return { nearWall: enclosure.nearWall, hitNear: enclosure.hitNear, setNight: enclosure.setNight };
+  const enclosure = walls(), middle = net(), ground = floor(renderer);
+  scene.add(ground, middle.group, enclosure.group);
+  return { ground, netHit: middle.hit, moveNet: middle.move, nearWall: enclosure.nearWall, hitNear: enclosure.hitNear, setNight: enclosure.setNight };
+}
+
+// El relieve del césped: un cuadrado de hebras que se repite por toda la cancha sin que se noten los bordes.
+// Se dibuja acá, sin bajar ninguna imagen.
+const TURF = {
+  size: 1.7,       // cuánto mide el cuadrado (m)
+  px: 512,         // y en píxeles
+  blades: 30000,   // hebras
+  relief: 2,     // cuánto cambia la luz entre una hebra y otra
+  shade: 0.6,     // cuánto se oscurece el fondo entre las hebras
+};
+
+function turf() {
+  const { px, blades, relief } = TURF, high = new Float32Array(px * px);
+  const at = (x, y) => ((y + px) % px) * px + ((x + px) % px);   // lo que se sale por un lado entra por el otro
+  for (let i = 0; i < blades; i++) {
+    const x = Math.random() * px, y = Math.random() * px, long = 5 + Math.random() * 8, top = 0.35 + Math.random() * 0.65;
+    const turn = Math.PI / 2 + (Math.random() - 0.5) * 2.2;   // casi todas peinadas a lo largo de la cancha
+    for (let d = 0; d < long; d++) {
+      const k = at(Math.floor(x + Math.cos(turn) * d), Math.floor(y + Math.sin(turn) * d));
+      high[k] = Math.max(high[k], top * (0.4 + 0.6 * d / long));   // la hebra sube hacia la punta
+    }
+  }
+  const data = new Uint8Array(px * px * 4);
+  let sum = 0;
+  for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
+    const nx = (high[at(x - 1, y)] - high[at(x + 1, y)]) * relief, ny = (high[at(x, y - 1)] - high[at(x, y + 1)]) * relief;
+    const n = Math.hypot(nx, ny, 1), k = at(x, y);
+    data.set([(nx / n * 0.5 + 0.5) * 255, (ny / n * 0.5 + 0.5) * 255, (0.5 / n + 0.5) * 255, high[k] * 255], k * 4);
+    sum += high[k];
+  }
+  const tex = new THREE.DataTexture(data, px, px);   // color: hacia dónde mira cada punto; transparencia: su altura
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(HALF_W * 2 / TURF.size, HALF_L * 2 / TURF.size);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;   // de lejos se alisa solo, sin titilar
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return { tex, middle: sum / (px * px) };
 }
 
 function floor(renderer) {
@@ -40,11 +80,29 @@ function floor(renderer) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, L), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.93 }));
+  const grass = turf();
+  grass.tex.anisotropy = tex.anisotropy;
+  const material = new THREE.MeshStandardMaterial({ map: tex, normalMap: grass.tex, roughness: 0.93 });
+  material.onBeforeCompile = sh => {   // entre las hebras entra menos luz; en promedio, el color queda igual
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb *= 1.0 + ${TURF.shade.toFixed(2)} * (texture2D(normalMap, vNormalMapUv).a - ${grass.middle.toFixed(3)});`);
+  };
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, L), material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.receiveShadow = true;
   return mesh;
 }
+
+// Cómo se mueve la red cuando la toca la pelota
+const NET = {
+  deep: 0.32,     // cuánto se hunde con el golpe más fuerte (m)
+  drop: 0.2,      // y cuánto baja la faja: de frente es lo que más se ve (m)
+  wide: 0.85,     // qué tan lejos del golpe se nota, a lo ancho (m)
+  tall: 0.45,     // y a lo alto (m)
+  swings: 2.6,    // idas y vueltas por segundo
+  calm: 4.2,      // qué tan rápido se queda quieta
+  time: 1.4,      // cuándo deja de calcularse (s)
+};
 
 function net() {
   const group = new THREE.Group();
@@ -58,28 +116,52 @@ function net() {
   tex.anisotropy = 8;
 
   // Plano de 10 m cuyo borde superior sigue la altura reglamentaria (0,88 m al centro, 0,92 m en los postes)
-  const bent = (bottom, height) => {
-    const geo = new THREE.PlaneGeometry(W, 1, 40, 1), p = geo.attributes.position;
+  const bent = (bottom, height, rows) => {
+    const geo = new THREE.PlaneGeometry(W, 1, 40, rows), p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const top = netHeight(p.getX(i));
-      p.setY(i, p.getY(i) > 0 ? top : bottom ?? top - height);
+      const low = bottom ?? top - height;
+      p.setY(i, low + (top - low) * (p.getY(i) + 0.5));
     }
     return geo;
   };
-  group.add(new THREE.Mesh(bent(0.03), new THREE.MeshStandardMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 1 })));
-  const band = new THREE.Mesh(bent(null, 0.075), new THREE.MeshStandardMaterial({ color: 0xf6f6f6, side: THREE.DoubleSide, roughness: 0.6 }));
+  const mesh = new THREE.Mesh(bent(0.03, 0, 8), new THREE.MeshStandardMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 1 }));
+  group.add(mesh);
+  const band = new THREE.Mesh(bent(null, 0.075, 1), new THREE.MeshStandardMaterial({ color: 0xf6f6f6, side: THREE.DoubleSide, roughness: 0.6 }));
   band.position.z = 0.004;
   band.castShadow = true;
   group.add(band);
 
-  const steel = new THREE.MeshStandardMaterial({ color: 0x15181f, roughness: 0.45, metalness: 0.6 });
+  const steel = shiny(new THREE.MeshStandardMaterial({ color: 0x15181f, roughness: 0.3, metalness: 0.6 }), 2);
   for (const s of [-1, 1]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 0.08), steel);
     post.position.set(s * (HALF_W + 0.1), 0.5, 0);
     post.castShadow = true;
     group.add(post);
   }
-  return group;
+
+  // El golpe hunde la red hacia donde iba la pelota y después tiembla hasta quedar quieta
+  let blow = null;
+  const parts = [mesh, band].map(({ geometry }) => ({ p: geometry.attributes.position, rest: geometry.attributes.position.array.slice() }));
+  const hit = (x, y, dir, force) => { blow = { x, y, dir, force, t: 0 }; };
+  const move = dt => {
+    if (!blow || !dt) return;
+    blow.t += dt;
+    const over = blow.t > NET.time;
+    const wave = over ? 0 : blow.force * Math.exp(-NET.calm * blow.t) * Math.sin(2 * Math.PI * NET.swings * blow.t);
+    for (const { p, rest } of parts) {
+      for (let i = 0; i < p.count; i++) {
+        const x = rest[i * 3], y = rest[i * 3 + 1];
+        const across = Math.exp(-(((x - blow.x) / NET.wide) ** 2)), near = across * Math.exp(-(((y - blow.y) / NET.tall) ** 2));
+        const held = Math.min(1, (HALF_W - Math.abs(x)) / 0.6) * Math.min(1, y / 0.25);   // atada a los postes y al piso
+        p.setZ(i, blow.dir * NET.deep * wave * near * held);
+        p.setY(i, y - NET.drop * wave * across * held * y);
+      }
+      p.needsUpdate = true;
+    }
+    if (over) blow = null;
+  };
+  return { group, hit, move };
 }
 
 // Fondos: 3 m de vidrio + 1 m de malla. Laterales: vidrio de 3 m y de 2 m, y alambrado de 2,5 m en el centro.
@@ -113,7 +195,17 @@ function walls() {
     color: 0xe3faff, alphaMap: streaks, transparent: true, opacity, roughness: 0.04, metalness: 0,
     clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.2, side: THREE.DoubleSide, depthWrite: false,
   });
-  const glassFar = glassMat(0.5);
+  const glassFar = shiny(glassMat(0.5), 2.2);
+  // El vidrio es casi transparente, pero lo que refleja no: se suma aparte, para que no se pierda con la transparencia
+  glassFar.onBeforeCompile = sh => {
+    reflectFromPlace(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 shine = clamp(outgoingLight - totalDiffuse, 0.0, 1.0);
+      float seen = min(1.0, diffuseColor.a + max(shine.r, max(shine.g, shine.b)));
+      outgoingLight = (totalDiffuse * diffuseColor.a + shine) / max(seen, 0.001);
+      diffuseColor.a = seen;
+      #include <opaque_fragment>`);
+  };
   // El cercano es un tinte liso: sin reflejos ni vetas, y más barato de dibujar
   const glassNear = new THREE.MeshBasicMaterial({ color: 0xbff7ec, transparent: true, opacity: 0, depthWrite: false });
   const edgeFar = new THREE.LineBasicMaterial({ color: 0xbff7ec, transparent: true, opacity: 1 });
@@ -129,7 +221,12 @@ function walls() {
   })();
   const meshFar = new THREE.MeshStandardMaterial({ map: meshTex, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, roughness: 0.6, metalness: 0.4 });
   const meshNear = meshFar.clone(); meshNear.opacity = 0.22;
-  const steel = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.45, metalness: 0.7 });
+  // Cuando la cámara queda pegada a la malla, sus cuadraditos se verían gigantes: de cerca se desvanece
+  meshNear.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.a *= smoothstep(4.0, 9.0, length(vViewPosition));`);
+  };
+  const steel = shiny(new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.3, metalness: 0.7 }), 2);
 
   const steelNear = steel.clone();
   Object.assign(steelNear, { transparent: true, depthWrite: false });

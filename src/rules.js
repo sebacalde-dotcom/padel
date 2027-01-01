@@ -28,10 +28,10 @@ export class Score {
 }
 
 export class Referee {
-  constructor() { this.live = false; this.hitter = 0; this.bounces = 0; this.serve = false; this.box = null; }
+  constructor() { this.live = false; this.hitter = 0; this.bounces = 0; this.serve = false; this.touched = false; this.box = null; }
 
   // Salió el saque: tiene que picar en el cuadro cruzado
-  startServe(team, box) { Object.assign(this, { live: true, hitter: team, bounces: 0, serve: true, box }); }
+  startServe(team, box) { Object.assign(this, { live: true, hitter: team, bounces: 0, serve: true, touched: false, box }); }
 
   // Pega el equipo que no pegó último, en su campo y antes del segundo pique.
   // Al saque hay que dejarlo picar.
@@ -41,7 +41,8 @@ export class Referee {
 
   hit(team) { this.hitter = team; this.bounces = 0; this.serve = false; }
 
-  // Devuelve { winner, reason } si se definió el punto, { fault, reason } si fue falta de saque, o null
+  // Devuelve { winner, reason } si se definió el punto, { fault, reason } si fue falta de saque,
+  // { let } si el saque rozó la red y entró (se repite), o null
   judge(e) {
     if (!this.live) return null;
     const h = this.hitter, o = 1 - h;
@@ -50,6 +51,10 @@ export class Referee {
     const fault = reason => end({ fault: true, reason });
 
     switch (e.type) {
+      case 'net':
+        if (this.serve && e.over) this.touched = true;
+        return null;
+
       case 'floor':
       case 'stop':
         if (e.side === h) {
@@ -59,6 +64,7 @@ export class Referee {
         if (e.type === 'stop') return win(h, 'Doble pique');
         this.bounces++;
         if (this.serve && this.bounces === 1 && !inBox(this.box, e)) return fault('Saque fuera del cuadro');
+        if (this.serve && this.bounces === 1 && this.touched) return end({ let: true });
         return this.bounces === 2 ? win(h, 'Doble pique') : null;
 
       case 'wall':
