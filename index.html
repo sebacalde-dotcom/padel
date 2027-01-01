@@ -16,6 +16,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="park.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"},"integrity":{"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js":"sha384-GY5FqjttLCFRt/McQbyaVdCk2O1IQtOeX8Py6NfD89BIAsIyJFRl4UgSXrk2vXAk","https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js":"sha384-9ItPPH2vgKbkvgrqTKq7ptGYe+WuAnqlZtlqleJW4/CJjnM5R7C+efD6iS7ADPJ9","https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js":"sha384-wOjwauvHlJO7K6APr7FmMGH2nupQa3Ndzas9bJZhsAMOK055efJud8ns4aYmASKv"}}</script>
 <!-- Todo el código se baja a la vez, para que la cinemática empiece antes (si se suma un módulo, agregarlo) -->
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
@@ -40,6 +41,9 @@
 <link rel="modulepreload" href="src/view/stadium.js">
 <link rel="modulepreload" href="src/view/players.js">
 <link rel="modulepreload" href="src/view/moves.js">
+<link rel="modulepreload" href="movimientos/pasos.js">
+<link rel="modulepreload" href="movimientos/defensa.js">
+<link rel="modulepreload" href="src/view/defensa.js">
 <link rel="modulepreload" href="src/view/hands.js">
 <link rel="modulepreload" href="src/view/choque.js">
 <link rel="modulepreload" href="src/menu.js">
@@ -75,10 +79,10 @@
 
   <div class="stick-zone" id="stickZone"></div>
   <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
-  <button class="btn panel b1" data-shot="globo"><span>GLOBO<kbd>K</kbd></span></button>
-  <button class="btn panel b2" data-shot="remate"><span>REMATE<kbd>L</kbd></span></button>
-  <button class="btn panel b3" data-shot="dejada"><span>DEJADA<kbd>I</kbd></span></button>
-  <button class="btn main" data-shot="golpe"><span>GOLPE<kbd>J o espacio</kbd></span></button>
+  <button class="btn panel b1" data-shot="globo"><span><svg class="arc" viewBox="0 0 36 20" aria-hidden="true"><path d="M3 15 Q18 -7 33 15"/><circle cx="4" cy="15" r="2"/></svg>GLOBO<kbd>K</kbd></span></button>
+  <button class="btn panel b2" data-shot="remate"><span><svg class="arc" viewBox="0 0 36 20" aria-hidden="true"><path d="M4 3 L30 16 M21 16 L30 16 L27 8"/><circle cx="4" cy="3" r="2"/></svg>REMATE<kbd>L</kbd></span></button>
+  <button class="btn panel b3" data-shot="dejada"><span><svg class="arc" viewBox="0 0 36 20" aria-hidden="true"><path d="M4 8 Q15 0 20 14 Q25 5 30 14"/><circle cx="4" cy="8" r="2"/></svg>DEJADA<kbd>I</kbd></span></button>
+  <button class="btn main" data-shot="golpe"><span><svg class="arc" viewBox="0 0 36 20" aria-hidden="true"><path d="M3 14 L30 5 M22 3 L30 5 L26 12"/><circle cx="4" cy="14" r="2"/></svg>GOLPE<kbd>J o espacio</kbd></span></button>
   <p class="keys">Flechas o WASD: moverte · P: pausa · C: cámara</p>
 </div>
 
@@ -88,12 +92,14 @@
   <h1 id="introTitle">PADEL <span>PARK</span></h1>
 </section>
 <section class="overlay" id="homeScreen" hidden>
+  <img class="equipment" src="icons/portada.svg" alt="">
   <div class="card">
-    <h1>PADEL <span>PARK</span></h1>
+    <h1><svg viewBox="0 0 72 72" aria-hidden="true"><path fill="currentColor" d="M18 6h35a17 17 0 0 1 0 34H32l-7 26H9l11-40h32a3 3 0 0 0 0-6H14z"/><circle cx="49" cy="56" r="10" fill="white"/></svg> PADEL <span>PARK</span></h1>
     <div class="kinds">
-      <button class="kind" data-kind="peloteo"><b>Peloteo</b><small>Un partido suelto, a 6 games</small></button>
-      <button class="kind" data-kind="torneo"><b>Torneo</b><small>Partidos a 3 games, hasta la final</small></button>
+      <button class="kind" data-kind="peloteo"><b>Partido rápido</b><small>Individual o dobles · 6 games</small></button>
+      <button class="kind" data-kind="torneo"><b>Torneo</b><small>3 games por partido</small></button>
     </div>
+    <div class="actions"><button class="ghost" id="rankBtn">Ranking</button><button class="ghost" id="settingsBtn">Ajustes</button></div>
     <button class="cta" id="resumeTourneyBtn" hidden>Seguir torneo</button>
   </div>
 </section>
@@ -109,7 +115,7 @@
       </div>
     </div>
     <div class="roster" id="roster"></div>
-    <p class="credit">Golpes grabados: <a href="https://github.com/jdpulgarin/Tennis-MoCap" target="_blank" rel="noopener">Tennis-MoCap</a>, de Pulgarin-Giraldo y otros, adaptado · <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.es" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
+    <p class="credit">Golpes grabados: <a href="https://github.com/jdpulgarin/Tennis-MoCap" target="_blank" rel="noopener">Tennis-MoCap</a>, de Pulgarin-Giraldo y otros, adaptado · <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.es" target="_blank" rel="noopener">CC BY-SA 3.0</a> · Marcha y carrera de <a href="https://github.com/una-dinosauria/cmu-mocap" target="_blank" rel="noopener">CMU Graphics Lab</a></p>
   </div>
 </section>
 <section class="overlay" id="vsScreen" hidden>
@@ -120,14 +126,16 @@
       <div class="side"><span class="side-label" id="label1">RIVALES</span><div class="pair" id="pair1"></div></div>
     </div>
     <p class="draw" id="drawText" aria-live="polite"></p>
-    <div class="actions"><button class="ghost" id="changeBtn">Cambiar</button><button class="cta" id="playBtn">¡A JUGAR!</button></div>
+    <div class="actions"><button class="ghost" id="changeBtn">Cambiar</button><button class="ghost" id="teamBtn">Armar equipos</button><button class="cta" id="playBtn">¡A JUGAR!</button></div>
   </div>
 </section>
 <section class="overlay" id="pauseScreen" hidden>
   <div class="card">
     <h2>Pausa</h2>
     <button class="cta" id="resumeBtn">SEGUIR</button>
+    <div class="actions"><button class="ghost" id="reviewBtn" hidden>Repetición</button><button class="ghost" id="pauseSettings">Ajustes</button></div>
     <button class="ghost" id="restartBtn">Empezar de nuevo</button>
+    <div class="actions"><button class="ghost" id="reselectBtn">Cambiar jugadores</button><button class="ghost" id="exitBtn">Salir al menú</button></div>
     <button class="ghost" id="quitBtn" hidden>Salir al torneo</button>
   </div>
 </section>
@@ -135,7 +143,7 @@
   <div class="card">
     <h2 id="endTitle"></h2>
     <p class="final" id="endScore"></p>
-    <div class="actions"><button class="ghost" id="menuBtn">Elegir otros</button><button class="cta" id="againBtn">REVANCHA</button><button class="cta" id="nextBtn" hidden>Seguir</button></div>
+    <div class="actions"><button class="ghost" id="endReview" hidden>Repetición</button><button class="ghost" id="menuBtn">Elegir otros</button><button class="cta" id="againBtn">REVANCHA</button><button class="cta" id="nextBtn" hidden>Seguir</button></div>
   </div>
 </section>
 <section class="overlay" id="confirmScreen" hidden>
@@ -162,6 +170,8 @@
     <button class="cta" id="newBtn">Otro torneo</button>
   </div>
 </section>
+<dialog id="panel" aria-labelledby="panelTitle"><form method="dialog"><button class="ghost" id="closePanel">Volver</button></form><h2 id="panelTitle"></h2><div id="panelBody"></div></dialog>
+<div id="notice" role="status" hidden></div>
 <div class="rotate" id="rotate" hidden>Girá el teléfono para jugar</div>
 <div class="oops" id="oops" role="alert" hidden>
   <p><b>Algo no salió bien.</b> Revisá tu conexión y volvé a cargar el juego.</p>

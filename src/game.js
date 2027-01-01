@@ -31,12 +31,12 @@ export const SINGLES = {
   reaction: 0.75,  // multiplica lo que tarda en reaccionar al golpe rival
   spread: 2.4,     // hasta dónde se apunta a cada lado del medio (m); en dobles es 3,5
   aimNoise: 3.5,   // cuánto azar tiene la computadora al buscar el hueco (m); en dobles es 1,8
-  risk: 1.1,       // multiplica la probabilidad de pifiar
+  risk: 1.0,       // multiplica la probabilidad de pifiar
   // Solo, cada diferencia entre jugadores se paga entera. Cuánto pesa cada una (en dobles pesan del todo):
-  legs: 0.4,       // la velocidad
+  legs: 0.26,       // la velocidad
   punch: 0.25,     // la potencia
   touch: 0.1,      // la habilidad para colocar, controlar, leer la pared y elegir
-  slips: 0.4,      // la habilidad para no pifiar
+  slips: 0.22,      // la habilidad para no pifiar
 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -446,7 +446,7 @@ export class Game {
     const tired = Math.max(0, ++this.exchange - 14) * 0.006;
     let v, weak = false;
     if (rand() < risk + tired) {
-      if (rand() < 0.65) {
+      if (rand() < 0.55) {
         const dx = tx - b.x, dy = 0.35 - b.y, dz = -b.z, d = Math.hypot(dx, dy, dz);   // a la red
         v = { vx: dx / d * 14, vy: dy / d * 14, vz: dz / d * 14, spin: 0 };
       } else {

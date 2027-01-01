@@ -44,7 +44,7 @@ export const ROSTER = [
     look: {
       model: 'paloma',
       skin: 0xcf9674, shirt: 0x3f7ccb, trim: 0x2f62a8, heather: 1, racket: 0xff8a2a,
-      hair: { style: 'corto', color: 0x654a30 },
+      hair: { style: 'corto', color: 0x92734f },
     },
   },
   {

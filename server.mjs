@@ -1,6 +1,7 @@
 // Servidor local sin dependencias.
 //   node server.mjs        → http://localhost:5173 (sólo esta compu)
 //   node server.mjs --red  → también desde el celular en la misma red Wi-Fi
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
@@ -29,6 +30,9 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, LAN ? '0.0.0.0' : '127.0.0.1', () => {
   console.log(`Padel Park en http://localhost:${PORT}`);
+  if (process.platform==='win32' && process.argv.includes('--abrir')) {
+    execFile('explorer.exe', ['http://127.0.0.1:'+PORT+'/'], {windowsHide:true}, ()=>{});
+  }
   if (LAN) {
     for (const nets of Object.values(networkInterfaces())) {
       for (const n of nets ?? []) if (n.family === 'IPv4' && !n.internal) console.log(`  desde el celular: http://${n.address}:${PORT}`);

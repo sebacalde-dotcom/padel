@@ -160,7 +160,12 @@ function signs() {
       g.fillStyle = paper; g.fillRect(i * w / 2, 0, w / 2, h);
       g.save();
       g.translate(i * w / 2 + 22, 104); g.scale(0.58, 0.58);
-      seventeen(g, ink);
+      if (i === 0) seventeen(g, ink);
+      else {
+        g.fillStyle = ink; g.font = 'italic 900 145px sans-serif';
+        g.fillText('PADEL', 185, 52);
+        g.fillStyle = '#d4ff3f'; g.fillText('PARK  //', 750, 52);
+      }
       g.restore();
     });
   });
@@ -184,7 +189,7 @@ function stand(length, rows, crowd, seed, night) {
     for (let x = -length / 2 + 0.4; x < length / 2 - 0.3; x += 0.62) {
       if (aisle(x)) continue;
       seats.push(box(0.5, 0.42, 0.06, x, y + 0.58, z + 0.68));
-      if (rnd() < 0.84) crowd.add(group, x, y + 0.37, z + 0.42);
+      if (rnd() < 0.78 + 0.11 * Math.sin(x * 1.7 + y)) crowd.add(group, x, y + 0.37, z + 0.42);
       else seats.push(box(0.5, 0.06, 0.4, x, y + 0.34, z + 0.46));   // ocupado, el asiento no se ve
     }
     for (let x = -length / 2; x <= length / 2 + 0.01; x += 7.2) stairs.push(box(0.9, 0.04, ROW.depth * 0.5, Math.max(-length / 2 + 0.45, Math.min(length / 2 - 0.45, x)), y + 0.03, z + 0.2));
@@ -273,9 +278,9 @@ function furniture() {
 }
 
 // ---------- Público ----------
-const SHIRTS = [0xf4efe6, 0xe2572f, 0x2f6fb5, 0xf2b63c, 0x3a9c7a, 0x6a4c93, 0xd94f70, 0x27364f, 0x8fc6e8, 0xd4ff3f];
+const SHIRTS = [0xf4efe6, 0xe2572f, 0x2f6fb5, 0xf2b63c, 0x3a9c7a, 0x6a4c93, 0xd94f70, 0x27364f, 0x8fc6e8, 0x284263];
 const SKINS = [0xf0c6a4, 0xdca27c, 0xb97a55, 0x8a5638, 0xe6b48e];
-const SHADE = new THREE.Color(0x4a2a3c);   // apaga al público para que no compita con la pelota
+const SHADE = new THREE.Color(0x18253a);   // apaga al público para que no compita con la pelota
 const HAIRS = [0x2a1d17, 0x4c3325, 0x7a5230, 0x15120f, 0xb98a4e, 0x9a9490];
 
 class Crowd {
@@ -300,7 +305,7 @@ class Crowd {
     ];
     const m = new THREE.Matrix4(), color = new THREE.Color();
     const places = this.people.map(p => {
-      const size = 0.8 + rnd() * 0.16;
+      const size = 0.74 + rnd() * 0.28;
       return m.compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (rnd() - 0.5) * 0.7), new THREE.Vector3(size, size, size))
         .premultiply(p.parent.matrixWorld).clone();
     });
@@ -314,7 +319,7 @@ class Crowd {
             + sin(uTime * 1.3 + seed * 6.3) * 0.008;`);
       };
       const mesh = new THREE.InstancedMesh(geo, mat, n);
-      places.forEach((p, i) => { mesh.setMatrixAt(i, p); mesh.setColorAt(i, color.set(colors[Math.floor(rnd() * colors.length)]).lerp(SHADE, 0.45)); });
+      places.forEach((p, i) => { mesh.setMatrixAt(i, p); mesh.setColorAt(i, color.set(colors[Math.floor(rnd() * colors.length)]).lerp(SHADE, 0.54)); });
       mesh.frustumCulled = false;
       group.add(mesh);
     }

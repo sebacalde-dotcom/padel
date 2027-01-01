@@ -602,7 +602,7 @@ def pelitos(name,zona,n,largo,r,dirf,m,filtro=lambda o:1):     # pelo corto: con
 if F['anteojos']!='sol':
     ceja=lambda c:c.y<-.10 and .010<abs(c.x)<.054
     def enceja(o): ax=abs(o.x); zc=1.6500+.004*sm(.012,.036,ax)-.005*sm(.038,.054,ax); return sm(.0060,.0036,abs(o.z-zc))*sm(.010,.014,ax)*sm(.054,.048,ax)*(1 if F.get('cejas',1)>=1 else sm(.0046,.0026,abs(o.z-zc)))
-    pelitos('cejas',ceja,60000,.0062,.0005,lambda o:V((math.copysign(1,o.x),.25,.25 if abs(o.x)<.034 else -.3)),barba,enceja)
+    pelitos('cejas',ceja,60000,.00484,.0005,lambda o:V((math.copysign(1,o.x),.25,.25 if abs(o.x)<.034 else -.3)),barba,enceja)
     blanco=mat('ojo',(1,1,1),.22,attr=True,coat=.4); G={}
     for v in h.data.vertices:
         for g in v.groups:
@@ -612,7 +612,16 @@ if F['anteojos']!='sol':
         for a in rg:
             for j in range(S): b=j*2*math.pi/S; vs.append(c+V((math.sin(a)*math.cos(b),-math.cos(a),math.sin(a)*math.sin(b)))*R)
         for i in range(len(rg)-1): fs+=[(i*S+j,i*S+(j+1)%S,i*S+S+(j+1)%S,i*S+S+j) for j in range(S)]
-        o=obj('ojo',vs,fs); paint(o,lambda i,v:(.004,.004,.004) if rg[i//S]<.21 else rgb(F.get('ojos',(0x6b4524,0x2a1a10))[0]) if rg[i//S]<.45 else rgb(F.get('ojos',(0x6b4524,0x2a1a10))[1]) if rg[i//S]<.53 else (.8,.77,.74)); attach(o,'head'); finish(o,blanco,0)
+        def color_ojo(i,v):
+            a=rg[i//S]; iris=F.get('ojos',(0x6b4524,0x2a1a10))
+            base=(.004,.004,.004) if a<.21 else rgb(iris[0]) if a<.45 else rgb(iris[1]) if a<.53 else (.8,.77,.74)
+            x,prof,z=(v.co-c)/R
+            if prof>0: return base
+            # Sombra del párpado y un reflejo chico, sin otra textura.
+            luz=.58*math.exp(-((x+.16)**2+(z-.106)**2)/.0038)
+            sombra=1-.45*min(1,max(0,(z+.08)*2))-.18*min(1,abs(x))
+            return tuple(min(1,k*sombra+luz) for k in base)
+        o=obj('ojo',vs,fs); paint(o,color_ojo); attach(o,'head'); finish(o,blanco,0)
     DN=[{gn[g.group] for g in v.groups if g.weight>.5} for v in h.data.vertices]
     if F.get('dientes',True):
       di=part('dientes',lambda i:bool(DN[i]&{'helper-upper-teeth'}))
@@ -746,10 +755,10 @@ if F.get('gorra'):
         return (hit[0]+(hit[1] if hit[1].dot(d)>0 else -hit[1])*off,hit[1] if hit[1].dot(d)>0 else -hit[1]) if hit[0] else (None,None)
     vs=[];fs=[]
     for k in range(6):   # costuras
-        P=[p for p in (oncap(k*math.pi/3,(.75 if k==0 and F.get('atras') else .12)+e*(.77 if k==0 and F.get('atras') else 1.4)/16,.0045)[0] for e in range(17)) if p]
+        P=[p for p in (oncap(k*math.pi/3,(.75 if k==0 and F.get('atras') else .12)+e*(.77 if k==0 and F.get('atras') else 1.4)/16,.0003)[0] for e in range(17)) if p]
         v,f=tube(P,.0013,5); fs+=[tuple(i+len(vs) for i in q) for q in f]; vs+=v
     o=obj('costuras',vs,fs); attach(o,'head'); finish(o,gorra,0)
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=.009,location=top+V((0,0,.005)),segments=16,ring_count=8); o=bpy.context.object; o.scale.z=.5; bpy.ops.object.transform_apply(location=True,scale=True); attach(o,'head'); finish(o,gorra,0)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=.009,location=top,segments=16,ring_count=8); o=bpy.context.object; o.scale.z=.5; bpy.ops.object.transform_apply(location=True,scale=True); attach(o,'head'); finish(o,gorra,0)
     # visera
     NU,NV=28,8; vs=[];fs=[]; COST=[[],[],[]]
     for i in range(NU+1):

@@ -60,7 +60,7 @@ export class Menu {
   // 'peloteo' (un partido suelto) o 'torneo'
   setKind(kind) {
     this.kind = kind;
-    $('selectTitle').textContent = kind === 'torneo' ? 'Torneo' : 'Peloteo';
+    $('selectTitle').textContent = kind === 'torneo' ? 'Torneo' : 'Partido rápido';
   }
 
   // Cuántos jugadores pide el modo elegido
@@ -68,7 +68,7 @@ export class Menu {
 
   // lineup: [vos, compañero, rival, rival] o [vos, rival], ya sorteados. Los demás salen girando y frenan de a uno.
   // sound(nombre) hace sonar cada paso; stopped() dice si hay que abandonar porque se eligió otra cosa.
-  async draw(lineup, roster, portraits, sound, stopped) {
+  async draw(lineup, roster, portraits, sound, stopped, manual = false) {
     const card = (p, me) =>
       `<figure class="mini${me ? ' me' : ''}" style="--accent:${hex(p.accent)}">` +
       `<img alt="" src="${portraits[p.id]}"><figcaption>${me ? 'Vos · ' : ''}${p.name}</figcaption>${styleName(p)}${stats(p)}</figure>`;
@@ -81,7 +81,7 @@ export class Menu {
     $('pair1').innerHTML = singles ? reel : reel + reel;
     $('drawText').textContent = singles ? 'Sorteando rival…' : 'Sorteando compañero y rivales…';
     const others = roster.filter(p => p !== lineup[0]);
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = manual || matchMedia('(prefers-reduced-motion: reduce)').matches;
     await Promise.all([...document.querySelectorAll('#vsScreen .reel')].map((el, i) => {
       const final = lineup[i + 1], from = Math.floor(Math.random() * others.length);
       const turns = still ? 0 : 13 + i * 9;

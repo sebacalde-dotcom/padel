@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "offline": "node offline.mjs",
     "start": "node server.mjs",
-    "test": "node test/sim.mjs"
+    "test": "node test/csp.mjs && node test/hora.mjs && node test/park.mjs && node test/pasos.mjs && node test/sim.mjs && node test/torneo.mjs",
+    "balance": "node test/balance.mjs 100"
   }
 }

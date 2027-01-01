@@ -12,6 +12,8 @@ export class Input {
     this.onCamera = null;
 
     addEventListener('keydown', e => {
+      if (document.getElementById('panel')?.open) return;
+      if (e.repeat && ['Escape','KeyP'].includes(e.code)) return;
       if (e.code === 'Escape' || e.code === 'KeyP') { this.onPause?.(); return; }
       if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) { if (!e.repeat) this.onCamera?.(); return; }
       this.keys.add(e.code);
@@ -51,7 +53,11 @@ export class Input {
   // Se soltó una tecla o un dedo: si era el del último golpe, deja de cargar
   letGo(id) { if (id === this.held) this.held = null; }
 
-  release() { this.held = null; }
+  release() {
+    this.held = this.shot = null;
+    this.keys.clear();
+    this.resetStick?.();
+  }
 
   // Joystick flotante: aparece donde apoyás el dedo, en la mitad izquierda de la pantalla
   joystick(zone, base, knob) {
@@ -62,7 +68,7 @@ export class Input {
       const d = Math.hypot(dx, dy);
       if (d > max) { dx *= max / d; dy *= max / d; }
       this.stick.x = dx / max;
-      this.stick.y = -dy / max;
+      this.stick.y = -dy / max || 0;
       knob.style.transform = `translate(${dx}px, ${dy}px)`;
     };
     zone.addEventListener('pointerdown', e => {
@@ -84,6 +90,8 @@ export class Input {
       base.style.left = base.style.top = '';
       base.classList.remove('active');
     };
+    this.resetStick = () => end({ pointerId:id });
+    zone.addEventListener('lostpointercapture', end);
     zone.addEventListener('pointerup', end);
     zone.addEventListener('pointercancel', end);
   }

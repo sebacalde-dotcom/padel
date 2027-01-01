@@ -128,7 +128,7 @@ body.touch .btn.b3 { right: calc(12.3 * var(--u) + env(safe-area-inset-right)); 
 .charge.over { --ring: calc(2.4 * var(--u)); }
 .charge::before, .charge::after { content: ''; position: absolute; inset: 0; border-radius: 50%; }
 .charge::before {
-  background: conic-gradient(var(--lime) calc(min(var(--power), var(--good)) * 1turn), #ff3b1f 0 calc(var(--power) * 1turn), rgba(5, 8, 18, .7) 0);
+  background: conic-gradient(var(--fill) calc(min(var(--power), var(--good)) * 1turn), #ff3b1f 0 calc(var(--power) * 1turn), rgba(5, 8, 18, .7) 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring)), #000 calc(100% - var(--ring) + 1px));
   mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring)), #000 calc(100% - var(--ring) + 1px));
 }
@@ -141,7 +141,7 @@ body.touch .btn.b3 { right: calc(12.3 * var(--u) + env(safe-area-inset-right)); 
 .meter {
   display: none; position: absolute; left: 50%; bottom: calc(100% + .6 * var(--u)); transform: translateX(-50%);
   width: calc(11 * var(--u)); height: calc(1.5 * var(--u)); border: 1px solid #fff; border-radius: 3px;
-  background: linear-gradient(90deg, var(--lime) calc(min(var(--power), var(--good)) * 100%), #ff3b1f 0 calc(var(--power) * 100%), rgba(5, 8, 18, .75) 0);
+  background: linear-gradient(90deg, var(--fill) calc(min(var(--power), var(--good)) * 100%), #ff3b1f 0 calc(var(--power) * 100%), rgba(5, 8, 18, .75) 0);
 }
 .meter.on { display: block; }
 .meter.over { height: calc(2.3 * var(--u)); }

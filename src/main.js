@@ -1,4 +1,6 @@
 // Arranque: escena 3D, cámara, bucle de juego, controles, sonido y marcador.
+import { options, notice, settings, teams, ranking, finish, Replay, confirmAction } from './extras.js';
+
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Game } from './game.js';
@@ -28,18 +30,31 @@ import { renderChampion, renderTournament } from './tournament-view.js';
 
 // ?demo: juegan los cuatro solos · ?warp=8: adelanta 8 s de partido (para capturas)
 // ?hora=20:30: juega como si fuera esa hora · ?ambiente=dia|atardecer|noche: lo fija
+const replay = new Replay();
+replay.reset();
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo');
 
 const SHIFT = 18;
 
 // Los personajes tienen una versión detallada para la compu y una liviana para el celular (?liviano la fuerza)
-const light = () => params.has('liviano') || device.touch;
+const light = () => params.has('liviano') || device.touch || options.quality === 'low';
+// En automático reservamos el modelo más detallado para tu jugador.
+function loadLineup(players) {
+  if (light() || options.quality !== 'auto') return loadModels(players, { light: light() });
+  return Promise.all([loadModels(players.slice(0, 1)), loadModels(players.slice(1), { light: true })]);
+}
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true });
-let quality = Math.min(window.devicePixelRatio, 2);
+// En pantallas de alta densidad duplicar la escala cuadruplica los píxeles.
+// El presupuesto sólo afecta a la escena 3D, la interfaz sigue nítida.
+// La pantalla del celular es chica: entra en el presupuesto aun con escala 2.
+const qualityCap = () => Math.min(window.devicePixelRatio, options.quality === 'auto'
+  ? Math.min(device.touch ? 2 : 1, Math.max(0.75, Math.sqrt(1440000 / (innerWidth * innerHeight))))
+  : ({low:1,mid:1.35,high:2})[options.quality] ?? 1);
+let quality = qualityCap();
 renderer.setPixelRatio(quality);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = options.quality !== 'low';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
@@ -53,7 +68,7 @@ const forcedAmbience = AMBIENCES.find(a => a === params.get('ambiente')), testHo
 let ambience = null, lights = null, stadium = null;
 let glow = null, canGlow = true;   // el retoque final de la imagen: sólo de noche y en la compu (en el celular costaría fluidez)
 function setAmbience() {
-  const next = forcedAmbience ?? ambienceAt(new Date(), testHour);
+  const next = forcedAmbience ?? (AMBIENCES.includes(options.time) ? options.time : ambienceAt(new Date(), testHour));
   if (next === ambience) return;
   ambience = next;
   if (lights) {
@@ -67,7 +82,7 @@ function setAmbience() {
   court.setNight(night);
   ballView.setNight(night);
   glow?.dispose();
-  glow = night && canGlow && !light() ? new Glow(renderer) : null;
+  glow = night && canGlow && !light() && options.quality === 'high' ? new Glow(renderer) : null;
   glow?.setSize(renderer.domElement.width, renderer.domElement.height);
 }
 
@@ -86,6 +101,7 @@ function setLineup(players) {
   views = players.map((p, i) => {
     const v = makePlayer(p.look, { ...TEAM_KITS[game.players[i].team], ring: i === 0 && !demo }, p.height ?? DEFAULT_HEIGHT);
     v.festejo = p.festejo;
+    v.cap = Boolean(p.look.cap);
     scene.add(v.root);
     return v;
   });
@@ -104,6 +120,7 @@ function savedCamera() {
 }
 const view = new GameCamera(forced ?? savedCamera() ?? 'principal', device.touch);
 const camera = view.three;
+let running = demo, paused = false;
 const input = new Input();
 const hud = new Hud();
 const sound = new Sound();
@@ -119,19 +136,31 @@ function nextCamera() {
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
+  if (options.quality === 'auto' && quality > qualityCap()) {
+    quality = qualityCap();
+    renderer.setPixelRatio(quality);
+  }
   renderer.setSize(w, h, false);
   glow?.setSize(renderer.domElement.width, renderer.domElement.height);
   // En el celular la cancha se corre a la izquierda (SHIFT unidades --u de style.css) y deja lugar a los botones
   view.resize(w / h, device.touch ? SHIFT * Math.min(h / 100, w * 0.0055) / w : 0);
   intro?.resize(w / h);
   hud.orientation(h > w);
+  if (device.touch && h > w) pause();
 }
 addEventListener('resize', resize);
 resize();
-device.onTouch = () => { view.setPhone(true); hud.controls(); resize(); };
+device.onTouch = () => {
+  view.setPhone(true);
+  hud.controls();
+  quality = qualityCap();
+  renderer.setPixelRatio(quality);
+  resize();
+};
 
-let running = demo, paused = false;
 
+
+let stride = 0;
 let toMesh = false;   // ¿el saque que estás apuntando va a la malla?
 function serveHint() {
   const mine = game.state === 'serve' && game.server.human;
@@ -142,6 +171,7 @@ function serveHint() {
 
 // Cómo se apunta, una sola vez
 function aimTip() {
+  if (game.state === 'serve') return;
   const seen = device.touch ? 'pistaMantener' : 'pistaPotencia';
   try {
     if (localStorage.getItem(seen)) return;
@@ -158,6 +188,7 @@ function handleEvents() {
         if (e.player === 0 && !demo) buzz(e.shot === 'remate' ? 'smash' : 'hit');
         ballView.hideMarker();
         hud.hint('');
+        if (e.shot === 'saque' && !demo) aimTip();
         // Marca dónde va a picar la pelota que viene hacia tu campo
         const land = e.team === 1 && predict(game.ball, 3).find(p => p.floor);
         if (land && sideOf(land.z) === 0) ballView.showMarker(land.x, land.z);
@@ -171,6 +202,7 @@ function handleEvents() {
       case 'net': sound.play('net'); break;
       case 'fault': hud.message('Falta', e.reason); break;
       case 'serve-ready':
+        hud.tip('',0);
         serveHint();
         if (e.second) hud.message('Segundo saque');
         break;
@@ -187,6 +219,8 @@ function handleEvents() {
       case 'match':
         running = false;
         if (inCup) { record(cup, game.score.games); saveCup(); }   // se anota ya, no al tocar el botón
+        if (!demo) finish(lineup,game.score.winner);
+        button('endReview').hidden = !replay.last;
         hud.end(game.score);
         break;
     }
@@ -210,11 +244,16 @@ function draw(dt) {
   if (over && !wasOver) buzz('over');
   wasOver = over;
   const me = game.human;
+  if (me && running && !paused && game.state === 'rally') {
+    const v = Math.hypot(me.vx,me.vz);
+    stride = v>2 ? stride + v*dt : 0;
+    if (stride>1.65) { sound.play('step'); stride=0; }
+  }
   if (!paused) view.update(game, dt, views[0]?.root.position);
   court.nearWall(view.amount.value, paused ? 0 : dt);
   stadium.update(dt);
   if (intro) playIntro(dt);
-  if (glow) glow.render(scene, intro?.camera ?? camera);
+  if (glow && !intro) glow.render(scene, camera);
   else renderer.render(scene, intro?.camera ?? camera);
   if (me && views.length) {
     views[0].head.getWorldPosition(tmp);
@@ -235,7 +274,14 @@ function onScreen() {
 
 // Cinemática de entrada. ?intro=1.1 la deja congelada en ese segundo (para capturas)
 const frozen = Number(params.get('intro')) || 0;
+let warmup = 2;
 function playIntro(dt) {
+  // Dibujamos detrás de la pantalla de carga antes de arrancar el reloj.
+  if (!frozen && warmup > 0) {
+    warmup--;
+    intro.update(0, camera);
+    return;
+  }
   if (frozen) while (intro.time < frozen) intro.update(1 / 240, camera);
   else intro.update(intro.time ? dt : 1e-6, camera);   // el primer cuadro tarda en armarse: no cuenta
   if (intro.time > 0.001) hud.loaded();   // el primer cuadro ya se dibujó
@@ -247,18 +293,29 @@ function endIntro() {
   if (!intro) return;
   intro.dispose();
   intro = null;
+  renderer.shadowMap.autoUpdate = true;
+  renderer.setPixelRatio(quality);
+  resize();
   showHome();
 }
 
-// Si el dispositivo no llega a unos 40 cuadros por segundo, baja de a poco la nitidez para que siga fluido
-let slow = 0, frames = 0;
+// En automático también contamos los cuadros lentos que el promedio disimula.
+let slow = 0, frames = 0, fastRuns = 0, skipped = 0;
+let late = 0;
 function adaptQuality(seconds) {
   if (seconds > 0.25) return;   // volvió de otra pestaña: no cuenta
   slow += seconds;
-  if (++frames < 90) return;
-  if (slow / frames > 0.025) {
-    if (quality > 1) {
-      quality = Math.max(1, quality * 0.8);
+  if (seconds > 0.025) late++;
+  if (++frames < 60) return;
+  const auto = options.quality === 'auto';
+  // En el celular sólo baja si no llega a 40 cuadros por segundo, y nunca de 1: menos se ve borroso
+  const strict = auto && !device.touch;
+  const minimum = strict ? 0.75 : 1;
+  const overloaded = strict ? slow / frames > 0.019 || late >= 6 : slow / frames > 0.025;
+  if (overloaded) {
+    fastRuns=0;
+    if (quality > minimum) {
+      quality = Math.max(minimum, quality * (strict ? 0.9 : 0.8));
       renderer.setPixelRatio(quality);
       resize();
     } else if (glow) {   // ya no hay más nitidez para bajar: se saca el retoque de la imagen
@@ -267,24 +324,76 @@ function adaptQuality(seconds) {
       canGlow = false;
     }
   }
-  slow = frames = 0;
+  if (!overloaded && slow / frames < .0185 && (!auto || late <= 1)) {
+    if (++fastRuns >= 6) {
+      fastRuns=0;
+      if (quality < qualityCap() && (!auto || game.state !== 'rally')) {
+        quality=Math.min(qualityCap(),quality+.1);
+        renderer.setPixelRatio(quality);
+        resize();
+      } else if (!canGlow && ambience==='noche' && !light() && options.quality==='high') {
+        canGlow=true;
+        glow=new Glow(renderer);
+        resize();
+      }
+    }
+  } else fastRuns=0;
+  slow = frames = late = 0;
 }
 
 const clock = new THREE.Clock();
+// ?fps muestra el promedio y el tiempo del cuadro en el percentil 95.
+const sample = params.has('fps') ? [] : null;
 renderer.setAnimationLoop(() => {
-  const elapsed = clock.getDelta(), dt = Math.min(elapsed, 0.05);
+  const elapsed = clock.getDelta();
+  // En los menús sólo se mueve el fondo 3D. La interfaz sigue a velocidad normal.
+  // Al terminar el partido siguen los festejos: ahí también va a velocidad normal.
+  const idle = !running && !intro && hud.current !== 'end';
+  if ((paused || idle) && (skipped += elapsed) < (paused ? 0.2 : 1 / 15)) return;
+  const frameTime = idle ? skipped : elapsed;
+  skipped=0;
+  if (paused) {
+    if (glow) glow.render(scene,camera);
+    else renderer.render(scene,camera);
+    return;
+  }
+  const dt = Math.min(frameTime,.12);
   if (running && !paused) adaptQuality(elapsed);
   const controls = input.read();
   if (running && !paused) {
-    game.update(dt, demo ? {} : view.toCourt(controls));
-    handleEvents();
+    const actions = demo ? {} : view.toCourt(controls);
+    const steps = Math.max(1,Math.ceil(dt/.04));
+    for(let step=0; step<steps && running; step++){
+      game.update(dt/steps, actions);
+      if (!demo) replay.record(game,dt/steps);
+      actions.shot=null;
+      handleEvents();
+    }
   }
   draw(dt);
+  if (sample && running && elapsed > 0 && elapsed < 0.25) {
+    sample.push(elapsed * 1000);
+    if (sample.length === 360) {
+      sample.sort((a, b) => a - b);
+      document.title = 'Padel Park · ' + (360000 / sample.reduce((a, b) => a + b)).toFixed(1) +
+        ' FPS · p95 ' + sample[341].toFixed(1) + ' ms · ' + sample.filter(t => t > 25).length + ' lentos · ' + quality.toFixed(2);
+      sample.length = 0;
+    }
+  }
 });
 
 // Pantallas
-function pause() { if (running && !paused) { paused = true; input.release(); hud.show('pause'); } }
+function pause() {
+  if (!running || paused) return;
+  paused = true;
+  input.release();
+  if(game.human) game.human.intent=null;
+  document.getElementById('reviewBtn').hidden = !replay.last;
+  hud.show('pause');
+}
 function resume() {
+  if (device.touch && innerHeight>innerWidth) return;
+  input.release();
   if (game.serveAim) game.serveAim.charge = game.serveAim.power = null;   // si pausaste cargando el saque, no sale solo
   paused = false;
   hud.show(null);
@@ -301,6 +410,9 @@ function start() {
   sound.unlock();
   game.score.target = inCup ? GAMES : 6;
   hud.tournament(inCup);
+  replay.reset();
+  ballView.hideMarker();
+  input.release();
   game.restart();
   running = true;
   paused = false;
@@ -309,17 +421,20 @@ function start() {
   serveHint();
   aimTip();
   fullscreen();
+  if(device.touch && innerHeight>innerWidth) pause();
 }
 // Elegiste jugador: se sortean los demás con el tragamonedas y, mientras, se bajan sólo los del partido
 let choice = 0;
-async function choose(id) {
+let selected;
+async function choose(id,manual=null) {
   inCup = false;
-  const mine = ++choice, players = drawLineup(id, Math.random, menu.size), stopped = () => mine !== choice;   // eligió a otro mientras giraba
+  const mine = ++choice, players = manual ?? drawLineup(id, Math.random, menu.size), stopped = () => mine !== choice;   // eligió a otro mientras giraba
   sound.unlock();
+  selected=players;
   hud.play('hidden');
   hud.show('vs');
-  const ready = loadModels(players, { light: light() });
-  await menu.draw(players, ROSTER, portraits, name => sound.play(name), stopped);
+  const ready = loadLineup(players);
+  await menu.draw(players, ROSTER, portraits, name => sound.play(name), stopped, Boolean(manual));
   if (stopped()) return;
   hud.play('loading');
   await ready;
@@ -330,7 +445,37 @@ async function choose(id) {
 hud.on('playBtn', start);
 hud.on('changeBtn', () => { choice++; showSelect(); });
 hud.on('resumeBtn', resume);
-hud.on('restartBtn', start);
+hud.on('restartBtn', () => confirmAction('¿Reiniciar partido?',start));
+function leave(next) {
+  running=paused=false;
+  input.release();
+  hud.hint('');
+  hud.tip('',0);
+  game.serveAim=null;
+  if(game.human) game.human.intent=null;
+  hud.charge(null);
+  ballView.hideMarker();
+  next();
+}
+hud.on('exitBtn',()=>confirmAction('¿Salir al menú?',()=>leave(showHome)));
+hud.on('reselectBtn',()=>confirmAction('¿Cambiar jugadores?',()=>leave(showSelect)));
+hud.on('rankBtn',ranking);
+hud.on('teamBtn',()=>teams(selected,players=>choose(players[0].id,players)));
+for(const id of ['reviewBtn','endReview']) hud.on(id,()=>replay.play(lineup));
+function updateSettings(key) {
+  document.body.classList.toggle('noKeys',!options.keys);
+  if(key==='time'||key==='quality'){
+    quality=qualityCap();
+    canGlow=true;
+    renderer.shadowMap.enabled=options.quality!=='low';
+    renderer.setPixelRatio(quality);
+    ambience=null;
+    setAmbience();
+    resize();
+  }
+}
+updateSettings();
+for(const id of ['pauseSettings','settingsBtn']) hud.on(id,()=>settings(updateSettings));
 hud.on('againBtn', start);
 hud.on('menuBtn', () => { running = false; showSelect(); });
 hud.on('pauseBtn', () => (paused ? resume() : pause()));
@@ -351,7 +496,7 @@ function savedCup() {
 }
 function saveCup() {
   if (!persist) return;
-  try { localStorage.setItem('torneo', JSON.stringify(cup)); } catch { /* sin almacenamiento: dura hasta recargar */ }
+  try { localStorage.setItem('torneo', JSON.stringify(cup)); } catch { notice('No se pudo guardar el torneo. No cierres la página.'); }
 }
 let cup = persist ? savedCup() : null;
 let cupRun = 0;        // cambia al salir de la pantalla: así se abandona lo que se estaba haciendo
@@ -414,7 +559,7 @@ async function playCupMatch() {
   sound.unlock();
   fullscreen();
   renderTournament(cup, { loading: true });
-  await loadModels(players, { light: light() });
+  await loadLineup(players);
   if (mine !== cupRun) return;
   setLineup(players);
   inCup = true;
@@ -430,7 +575,7 @@ hud.on('cancelBtn', showSelect);
 hud.on('replaceBtn', () => newCup(menu.mode, chosen));
 hud.on('leaveBtn', showHome);
 hud.on('matchBtn', playCupMatch);
-hud.on('quitBtn', openCup);
+hud.on('quitBtn',()=>confirmAction('¿Volver al torneo?',()=>leave(openCup)));
 hud.on('nextBtn', openCup);
 hud.on('newBtn', () => { menu.setKind('torneo'); showSelect(); });
 
@@ -441,7 +586,7 @@ const fixed = [2, 4].includes(named.length) && named.every(Boolean) ? named : nu
 const size = MODES[params.get('modo')] ?? 4;   // la demo arranca en dobles
 const first = fixed ?? (demo ? drawLineup(ROSTER[Math.floor(Math.random() * ROSTER.length)].id, Math.random, size) : null);
 if (first) {
-  await loadModels(first, { light: light() });
+  await loadLineup(first);
   setLineup(first);
 }
 hud.score(game.score, game.serveTeam);
@@ -456,6 +601,10 @@ if (demo) {
   choose(params.get('elegir'));   // ?elegir=fer va directo al sorteo
 } else if (!first && (frozen || !matchMedia('(prefers-reduced-motion: reduce)').matches)) {
   intro = new Intro(scene, light());
+  // El estadio está quieto y la pelota tiene su propia sombra de contacto.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  renderer.setPixelRatio(Math.min(quality, 1));
   resize();
   hud.show('intro');
   addEventListener('keydown', e => {

@@ -1,4 +1,5 @@
 // Las luces y la bruma de cada ambiente: día, atardecer y noche.
+import { options } from '../extras.js';
 import * as THREE from 'three';
 
 // light: versión liviana, para el celular. Devuelve el grupo de luces, para poder sacarlo al cambiar de ambiente
@@ -11,7 +12,8 @@ export function buildLights(scene, ambience, light) {
 
 function shadows(lamp) {
   lamp.castShadow = true;
-  lamp.shadow.mapSize.set(2048, 2048);
+  const size = options.quality === 'high' ? 2048 : 1024;
+  lamp.shadow.mapSize.set(size,size);
   lamp.shadow.bias = -0.0005;
   lamp.shadow.normalBias = 0.02;
 }
@@ -53,5 +55,5 @@ function night(scene, group, light) {
     group.add(s, s.target);
   };
   spot(0xfff1dc, 2.9, 7, 18, -8, true);     // el principal, del lado de la cámara
-  spot(0xcfe0ff, 1.6, -8, 17, 9, !light);   // el de enfrente, más frío: recorta las siluetas
+  spot(0xcfe0ff, 1.6, -8, 17, 9, !light && options.quality !== 'auto');   // luz de recorte, sin duplicar sombras en automático
 }

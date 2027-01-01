@@ -31,12 +31,12 @@ export class Glow {
     this.grow = pass({ map: { value: null }, texel: { value: new THREE.Vector2() } }, `
       varying vec2 vUv; uniform sampler2D map; uniform vec2 texel;
       void main() {
-        vec3 c = texture2D(map, vUv).rgb * 4.0;
-        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
-          if (x == 0 && y == 0) continue;
-          c += texture2D(map, vUv + vec2(x, y) * texel).rgb * (x == 0 || y == 0 ? 2.0 : 1.0);
-        }
-        gl_FragColor = vec4(c / 16.0, 1.0);
+        // Cuatro muestras bilineales suavizan el halo al ampliar la imagen.
+        vec2 d = texel * 0.6;
+        vec3 c = texture2D(map, vUv + d).rgb + texture2D(map, vUv - d).rgb
+               + texture2D(map, vUv + vec2(d.x, -d.y)).rgb
+               + texture2D(map, vUv + vec2(-d.x, d.y)).rgb;
+        gl_FragColor = vec4(c * 0.25, 1.0);
       }`, { blending: THREE.AdditiveBlending, transparent: true });
     this.final = pass({ map: { value: this.full.texture }, bloom: { value: this.small[0].texture }, ...Object.fromEntries(Object.entries(LOOK).map(([k, value]) => [k, { value }])) }, `
       varying vec2 vUv; uniform sampler2D map, bloom; uniform float glow, saturation, contrast, vignette;

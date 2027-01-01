@@ -1,0 +1,63 @@
+/* Inicio y controles. Las fichas y el marcador conservan sus estilos. */
+#homeScreen {
+  background: linear-gradient(105deg,#060e22 8%,rgba(7,19,46,.94) 39%,rgba(16,56,119,.48)),linear-gradient(transparent,#050c1e);
+  justify-items:start; padding-left:max(7vw,env(safe-area-inset-left));
+  isolation:isolate; overflow:hidden;
+}
+#homeScreen .card { justify-items:start; text-align:left; max-width:none; width:min(43vw,75vh); }
+#homeScreen h1 { display:flex; align-items:center; gap:.13em; font-size:min(8.1vw,14vh); letter-spacing:-.035em; font-style:italic; white-space:nowrap; }
+#homeScreen h1 svg { width:.85em; height:.85em; color:var(--lime); }
+#homeScreen .kinds { width:100%; display:grid; gap:2vh; margin:3vh 0 1vh; }
+#homeScreen .kind {
+  position:relative; width:100%; min-height:15vh; padding:1.6vh 2vw;
+  border:1px solid #ffffff52; border-radius:1.8vh; text-align:left; background:#101f3deb;
+  gap:.6vh;
+}
+#homeScreen .kind:first-child { color:#08132b; background:var(--lime); border-color:var(--lime); }
+#homeScreen .kind b { color:inherit; font-size:min(3.55vw,6.1vh); font-style:italic; letter-spacing:0; }
+#homeScreen .kind small { font-size:clamp(12px,3.1vh,21px); }
+#homeScreen .kind::after { content:'↗'; position:absolute; right:6%; top:50%; transform:translateY(-50%); font:600 5vh system-ui; }
+#homeScreen .kind:hover { border-color:white; }
+.equipment { position:absolute; right:0; top:6%; width:49%; height:88%; object-fit:contain; pointer-events:none; z-index:-1; }
+#homeScreen .ghost,#pauseScreen .ghost,#panel .ghost,#vsScreen .ghost,#endScreen .ghost {
+  font-size:clamp(14px,3.5vh,23px); padding:1.2vh 2.1vw; border-width:1px; min-height:36px;
+}
+#homeScreen .ghost:hover,#panel button:hover,#pauseScreen .ghost:hover { border-color:var(--lime); }
+#vsScreen .actions,#endScreen .actions { flex-wrap:wrap; justify-content:center; }
+#pauseScreen .card { width:min(88vw,110vh); max-width:none; padding:4vh; background:#081329ee; border:1px solid #ffffff42; border-radius:4vh; }
+#pauseScreen .actions:has(> [hidden]:only-child) { display:none; }
+.arc { display:block; margin:0 auto; width:5.3em; max-width:5.6vh; height:2.8vh; stroke:currentColor; stroke-width:2.4; fill:none; stroke-linecap:round; }
+.arc circle { fill:currentColor; }
+body.noKeys:not(.touch) :is(.btn,.keys) { display:none; }
+body:has(#panel[open]) { touch-action:auto; }
+#panel { margin:auto; width:min(92vw,560px); max-height:92dvh; background:#0b1730; border:1px solid #53709c; border-radius:18px; padding:clamp(14px,3vh,28px); color:white; font-size:18px; touch-action:pan-y; overflow:auto; }
+#panel::backdrop { background:#040b1dda; }
+#panel form { float:right; }
+#panel h2 { font-size:clamp(23px,5vh,38px); margin-bottom:12px; }
+#panelBody { clear:both; display:grid; gap:10px; }
+#panelBody label { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:36px; }
+#panelBody input { accent-color:var(--lime); touch-action:none; }
+#panelBody input[type=checkbox] { width:24px; height:24px; }
+#panelBody select { font:inherit; background:#172e54; color:white; padding:6px 10px; border-radius:8px; max-width:63%; }
+#panelBody p { color:#c3d2ea; line-height:1.32; }
+#panelBody table { border-collapse:collapse; text-align:left; }
+#panelBody td,#panelBody th { padding:5px; border-bottom:1px solid #324363; }
+#panelBody th,#panelBody #lime { color:var(--lime); }
+#blue { color:#84eaff; }
+.review { display:flex; gap:25px; align-items:center; justify-content:center; }
+.review div { display:grid; gap:14px; }
+#map { height:min(61vh,410px); width:auto; border-radius:12px; }
+#notice { position:fixed; z-index:50; bottom:5vh; left:50%; transform:translateX(-50%); padding:10px 18px; color:white; background:#882d24; border-radius:10px; }
+@media (max-aspect-ratio:1/1) {
+  #homeScreen { padding:5vw; justify-items:center; }
+  #homeScreen .card { width:82vw; }
+  #homeScreen h1 { font-size:14vw; }
+  #homeScreen .kind b { font-size:7vw; }
+  #homeScreen .kind { padding:2vh 5vw; min-height:10vh; }
+  .equipment { opacity:.18; width:80%; right:-21%; top:-17%; }
+}
+@media (max-height:360px) {
+  #pauseScreen .card { gap:1.2vh; padding:2vh; }
+  #pauseScreen .ghost { min-height:31px; }
+  #homeScreen .kinds { margin:1vh 0; }
+}

@@ -98,7 +98,9 @@ for o in list(bpy.data.objects):
             bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm,geom=[v for v in bm.verts if (v.index//4)%3],context='VERTS'); bm.to_mesh(o.data); bm.free()
         else:
             dg=bpy.context.evaluated_depsgraph_get(); t_=o.evaluated_get(dg).to_mesh(); t_.calc_loop_triangles(); hay=len(t_.loop_triangles)
-            meta=META.get(base_,600)
+            # Quitar caras de los pelitos borra las cejas y deformar los
+            # anillos del ojo mezcla la pupila con el iris.
+            meta=hay if base_ in ('ojo','cejas') else META.get(base_,600)
             if base_=='mechones': meta=int(META['mechones']*hay/MECH)
             if o.name=='brazos':      # se funden las caras lisas, pero el borde del tatuaje queda intacto
                 d=o.modifiers.new('d','DECIMATE'); d.decimate_type='DISSOLVE'; d.angle_limit=math.radians(9); d.delimit={'MATERIAL'}

@@ -12,11 +12,12 @@ const models = new Map();
 
 // Baja los modelos de esos jugadores. Nunca falla: el que no se pudo leer queda afuera y usa el sencillo.
 export async function loadModels(players, { light = false, base = '' } = {}) {
-  await Promise.all(players.map(p => p.look.model).filter(id => id && !models.has(id)).map(async id => {
+  await Promise.all(players.map(p => p.look.model).filter(id => id && models.get(id)?.light !== light).map(async id => {
     try {
       const res = await fetch(`${base}modelos/${id}${light ? '-liviano' : ''}.bin`, { signal: AbortSignal.timeout(40000) });
       if (!res.ok) throw new Error(`respuesta ${res.status}`);
-      models.set(id, await read(await res.arrayBuffer()));
+      const model=await read(await res.arrayBuffer());
+      models.set(id, {...model,light});
     } catch (e) {
       console.warn(`No se pudo cargar el modelo de ${id}: se usa el sencillo.`, e.message);
     }

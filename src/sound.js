@@ -1,7 +1,9 @@
 // Sonidos sintetizados, sin archivos: golpe, pique, vidrio, malla, red, palmada y punto.
+import { options } from './extras.js';
 const SOUNDS = {
+  step:  { type:'sine', f:115, to:54, dur:.085, vol:.085, noise:1.4 },
   hit:   { type: 'triangle', f: 700, to: 240, dur: 0.07, vol: 0.55, noise: 0.35 },
-  smash: { type: 'square', f: 520, to: 120, dur: 0.1, vol: 0.4, noise: 0.5 },
+  smash: { type: 'triangle', f: 520, to: 120, dur: 0.1, vol: 0.4, noise: 0.5 },
   floor: { type: 'sine', f: 210, to: 90, dur: 0.06, vol: 0.45 },
   glass: { type: 'triangle', f: 1500, to: 900, dur: 0.09, vol: 0.22 },
   mesh:  { type: 'sawtooth', f: 260, to: 140, dur: 0.14, vol: 0.18, noise: 0.3 },
@@ -35,17 +37,41 @@ export class Sound {
     }
   }
 
+  applause() {
+    const c=this.ctx;
+    if (!c || !this.noise || !options.crowd || c.state !== 'running') return;
+    // Una sola fuente filtrada con una envolvente irregular para el público.
+    const src=c.createBufferSource(), filter=c.createBiquadFilter(), gain=c.createGain();
+    src.buffer=this.noise;
+    src.loop=true;
+    filter.type='bandpass';
+    filter.frequency.value=1100;
+    filter.Q.value=.55;
+    const t=c.currentTime;
+    gain.gain.setValueAtTime(.0001,t);
+    for(let i=1;i<=28;i++){
+      const amp=Math.min(1,i/4)*(1-i/29)*(.15+Math.random()*.21);
+      gain.gain.linearRampToValueAtTime(amp*options.crowd/100,t+i*.04);
+    }
+    gain.gain.linearRampToValueAtTime(0,t+1.2);
+    src.connect(filter).connect(gain).connect(c.destination);
+    src.start(t); src.stop(t+1.2);
+  }
+
   play(name) {
+    if(name==='win'||name==='lose') this.applause();
+    if(!options.volume) return;
     const c = this.ctx, s = SOUNDS[name];
     if (!c || !s || c.state !== 'running') return;
     const t = c.currentTime, out = c.createGain();
-    out.gain.setValueAtTime(s.vol, t);
+    const pitch=['hit','smash','floor','glass','mesh'].includes(name) ? .92+Math.random()*.16 : 1;
+    out.gain.setValueAtTime(s.vol * options.volume/100, t);
     out.gain.exponentialRampToValueAtTime(0.001, t + s.dur);
     out.connect(c.destination);
     const osc = c.createOscillator();
     osc.type = s.type;
-    osc.frequency.setValueAtTime(s.f, t);
-    osc.frequency.exponentialRampToValueAtTime(s.to, t + s.dur);
+    osc.frequency.setValueAtTime(s.f*pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(s.to*pitch, t + s.dur);
     osc.connect(out);
     osc.start(t);
     osc.stop(t + s.dur);

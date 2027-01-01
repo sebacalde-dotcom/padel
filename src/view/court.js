@@ -1,6 +1,7 @@
 // Cancha reglamentaria en 3D: césped azul con líneas, red y cerramiento de vidrio y malla.
 // Las medidas son las mismas que usa la física (src/physics.js).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF_W, HALF_L, SERVICE_Z, FENCE, netHeight } from '../physics.js';
 
 export function buildCourt(scene, renderer) {
@@ -23,6 +24,14 @@ function floor(renderer) {
     g.fillRect(Math.random() * cv.width, Math.random() * cv.height, 1.6, 1.6);
   }
   // Líneas de 5 cm: las de saque y la central, que sobresale 20 cm
+  // Desgaste horneado en la textura existente, sin materiales adicionales.
+  for (const x of [.25,.75]) for (const z of [.12,.35,.65,.88]) {
+    const cx = x*cv.width, cy = z*cv.height;
+    const wear = g.createRadialGradient(cx,cy,0,cx,cy,225);
+    wear.addColorStop(0,'rgba(178,211,231,.095)');
+    wear.addColorStop(1,'rgba(178,211,231,0)');
+    g.fillStyle = wear; g.fillRect(cx-225,cy-225,450,450);
+  }
   g.fillStyle = '#f2f5fa';
   const lw = 0.05 * PX, y = z => (z + HALF_L) * PX;
   for (const z of [-SERVICE_Z, SERVICE_Z]) g.fillRect(0, y(z) - lw / 2, cv.width, lw);
@@ -90,7 +99,14 @@ function walls() {
       gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr; g.fillRect(x, -300, w, 900);
     };
-    band(30, 70, 0.5); band(118, 16, 0.45); band(168, 44, 0.28);
+    // Reflejos suaves para que se distinga la pelota contra el fondo.
+    band(30, 92, 0.32); band(118, 10, 0.23); band(168, 56, 0.18);
+    g.resetTransform();
+    const sky = g.createLinearGradient(0, 0, 0, 256);
+    sky.addColorStop(0, 'rgba(220,240,255,0.28)');
+    sky.addColorStop(0.55, 'rgba(220,240,255,0)');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, 256, 256);
     return new THREE.CanvasTexture(c);
   })();
   const glassMat = opacity => new THREE.MeshPhysicalMaterial({
@@ -111,7 +127,7 @@ function walls() {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     return t;
   })();
-  const meshFar = new THREE.MeshStandardMaterial({ map: meshTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.6, metalness: 0.4 });
+  const meshFar = new THREE.MeshStandardMaterial({ map: meshTex, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, roughness: 0.6, metalness: 0.4 });
   const meshNear = meshFar.clone(); meshNear.opacity = 0.22;
   const steel = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.45, metalness: 0.7 });
 
@@ -157,6 +173,24 @@ function walls() {
     mesh(12, FENCE, sx * HALF_W, 0, 0, RY, false);
     for (const z of [-4, -2, 0, 2, 4]) post(sx * (HALF_W + 0.05), z, 0, FENCE);
   }
+  // Las piezas fijas comparten una llamada por material y tipo de sombra.
+  // Los vidrios quedan separados para ordenar sus transparencias con la cámara.
+  for (const material of [steel, steelNear, meshFar, meshNear, edgeFar, edgeNear]) {
+    for (const shadow of [false, true]) {
+      const parts = group.children.filter(o => o.material === material && o.castShadow === shadow);
+      if (parts.length < 2) continue;
+      const geometry = mergeGeometries(parts.map(o => {
+        o.updateMatrix();
+        return o.geometry.applyMatrix4(o.matrix);
+      }));
+      const batch = parts[0].isLineSegments
+        ? new THREE.LineSegments(geometry, material)
+        : new THREE.Mesh(geometry, material);
+      batch.castShadow = shadow;
+      group.remove(...parts);
+      group.add(batch);
+    }
+  }
   let flash = 0;
   const nearWall = (k, dt = 0) => {
     flash = Math.max(0, flash - dt * 2.5);
@@ -166,6 +200,9 @@ function walls() {
     steelNear.opacity = 0.2 + 0.75 * k;
   };
   nearWall(0);
-  const setNight = on => { glassFar.opacity = on ? 0.24 : 0.5; };   // con los reflectores, un vidrio más opaco se ve gris
+  const setNight = on => {
+    glassFar.opacity = on ? 0.22 : 0.45;
+    edgeFar.opacity = on ? 0.58 : 0.78;
+  };
   return { group, nearWall, hitNear: () => { flash = 1; }, setNight };
 }

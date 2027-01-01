@@ -54,7 +54,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlayer, animatePlayer } from '../src/view/players.js';
-import { loadClips, impactPoint } from '../src/view/clips.js';
+import { loadClips, impactPoint, SWEET } from '../src/view/clips.js';
 import { loadModels } from '../src/view/model.js';
 import { ROSTER, TEAM_KITS } from '../src/roster.js';
 
@@ -62,6 +62,8 @@ const params = new URLSearchParams(location.search), $ = id => document.getEleme
 const player = ROSTER.find(p => p.id === params.get('jugador')) ?? ROSTER.find(p => p.id === 'jochi');
 const FROM = -1.5, TO = 1.5;   // segundos de cada vuelta, con el impacto en 0
 const clamp = THREE.MathUtils.clamp;
+const approach = params.has('carrera');
+if (approach) document.querySelectorAll('.name').forEach(label => label.hidden = true);
 // z: dónde está parado (cerca de la red es volea)
 const GOLPES = {
   derecha: { kind: 'golpe', side: 'derecha', z: -7 }, reves: { kind: 'golpe', side: 'reves', z: -7 },
@@ -136,29 +138,61 @@ async function start() {
   const frozen = params.has('t') ? clamp(Number(params.get('t')) || 0, FROM, TO) : null;
   // Los mismos datos que manda el partido (game.js): antes del impacto, la preparación; después, el golpe
   const show = (t, dt) => {
+    // Carrera de frente en el fondo, paso lateral en voleas y retroceso en remates.
+    // Integramos la misma curva de velocidad para llegar siempre al punto de golpe.
+    const side = shot.z === -3, back = shot.kind === 'remate';
+    const u = clamp((t+.51)/.44,0,1);
+    const speed = !approach ? 0 : back ? -2.4 : side ? (shot.side==='derecha' ? -3 : 3) : 3.9;
+    const exit = clamp((t-.21)/.6,0,1);
+    const velocity = speed*(1-u*u*(3-2*u) - .45*Math.sin(Math.PI*exit));
+    const distance = speed*(Math.min(0,t+.51)+.44*(u-u**3+.5*u**4-.5)
+      - .27*(1-Math.cos(Math.PI*exit))/Math.PI);
     for (const o of [old, fresh]) {
+      if (approach && o===old) continue;
       ballAt(t, o.ball.position); o.ball.visible = o.ball.position.y > 0;
       const at = { x: hit.x, y: hit.y, z: hit.z };
       const prep = t < 0 && t > -0.75 ? { kind: shot.kind, side: shot.side, t: -t, ...at } : null;
       const swing = t >= 0 && t < 0.6 ? { kind: shot.kind, side: shot.side, t: t + 0.15, at } : null;
-      animatePlayer(o.v, { x: 0, z: shot.z, vx: 0, vz: 0, yaw: 0, prep, swing }, dt, { state: 'prueba', ball: o.ball.position });
+      if (approach && !dt) o.v.phase = 0;
+      animatePlayer(o.v, { team: 0, x: side ? distance : 0, z: shot.z + (side ? 0 : distance),
+        vx: side ? velocity : 0, vz: side ? 0 : velocity, yaw: 0, prep, swing }, dt, { state: 'prueba', ball: o.ball.position });
     }
   };
   // Hasta el segundo pedido se avanza de a poco, porque las animaciones dependen de lo anterior
   const warm = to => { show(FROM, 0); for (let t = FROM + 1 / 60; t < to; t += 1 / 60) show(t, 1 / 60); show(to, 1 / 60); };
+  // ?medir compara el centro de la pala ya animada con la pelota en el impacto.
+  if (params.has('medir') && fresh.v.grip) {
+    const rows = ['Distancia en cm · ' + PELOTAS.join(' / ')];
+    for (const name of Object.keys(GOLPES)) {
+      const distances = PELOTAS.map(type => {
+        choose(name, type);
+        warm(0);
+        const center = fresh.v.grip.localToWorld(new THREE.Vector3(0, -SWEET, 0));
+        return (100 * center.distanceTo(hit)).toFixed(1);
+      });
+      rows.push(name + ' · ' + distances.join(' / '));
+    }
+    $('info').style.whiteSpace = 'pre-line';
+    $('info').textContent = rows.join('\n');
+    return;
+  }
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
   const views = { frente: [[-0.5, 1.5, 6.2], [0, 0.9, 0]], costado: [[-6.2, 1.4, 0.4], [0, 0.9, 0.1]], juego: [[0.3, 2.6, -5.6], [0, 0.9, 0.6]] };
   const draw = () => {
-    const w = innerWidth, h = innerHeight, half = w / 2;
+    const w = innerWidth, h = innerHeight, half = approach ? w : w / 2;
     renderer.setScissorTest(true);
-    [old, fresh].forEach((o, i) => {   // cada uno en su mitad de la pantalla
+    (approach ? [fresh] : [old, fresh]).forEach((o, i) => {
       old.group.visible = o === old; fresh.group.visible = o === fresh;
       renderer.setViewport(i * half, 0, half, h); renderer.setScissor(i * half, 0, half, h);
       camera.aspect = half / h;
       camera.fov = 2 * Math.atan(Math.tan(0.24) * Math.max(1, 0.8 / camera.aspect)) * 57.3;
       const [from, to] = views[view] ?? views.frente;
       camera.position.set(from[0], from[1], from[2] + shot.z); camera.lookAt(to[0], to[1] + (shot.kind === 'remate' ? 0.35 : 0), to[2] + shot.z);
+      if (approach) {
+        camera.position.x += fresh.v.root.position.x;
+        camera.position.z += fresh.v.root.position.z - shot.z;
+      }
       // Se aleja un poco y sube la imagen, para que los carteles y los botones no tapen al jugador
       camera.zoom = Math.max(0.6, 1 - 180 / h);
       camera.setViewOffset(half, h, 0, Math.min(50, h * 0.08), half, h);

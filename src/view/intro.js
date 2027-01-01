@@ -61,6 +61,8 @@ export class Intro {
   moveGrains() {
     const { mesh, list } = this.grains, tau = Math.max(0, this.tau), m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
     mesh.visible = this.tau > 0;
+    this.puff.visible = mesh.visible;
+    if (!mesh.visible) return;
     list.forEach((g, i) => {
       const drag = (1 - Math.exp(-g.k * tau)) / g.k, y = g.v.y * drag - G / 2 * tau * tau;
       p.set(SPOT.x + g.x + g.v.x * drag, Math.max(0.002, y), SPOT.z + g.z + g.v.z * drag);
@@ -68,7 +70,6 @@ export class Intro {
       mesh.setMatrixAt(i, m);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    this.puff.visible = tau > 0;
     this.puff.position.set(SPOT.x, 0.006, SPOT.z - tau * 0.6);
     this.puff.scale.setScalar(0.08 + 2.6 * (1 - Math.exp(-tau * 14)) * 0.3);
     this.puff.material.opacity = 0.55 * Math.exp(-tau * 16);
@@ -102,7 +103,7 @@ export class Intro {
 
   dispose() {
     this.group.removeFromParent();
-    this.group.traverse(o => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
+    this.group.traverse(o => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.bumpMap?.dispose(); o.material.dispose(); } });
   }
 }
 
@@ -138,7 +139,7 @@ function patch(light) {
 
 // Los pelitos del césped sintético, blancos donde pasa la línea
 function blades(light) {
-  const N = light ? 16000 : 42000, geo = new THREE.BufferGeometry();
+  const N = light ? 12000 : 22000, geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.4, 0.55, 0.12, 0.4, 0.55, 0.12, 0, 1, 0.42], 3));
   geo.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
   geo.computeVertexNormals();
@@ -147,7 +148,7 @@ function blades(light) {
   for (let i = 0; i < N; i++) {
     const far = Math.random() ** 0.75, a = Math.random() * Math.PI * 2, x = SPOT.x + 0.12 + Math.cos(a) * far, z = SPOT.z - 0.05 + Math.sin(a) * far;
     const tall = (0.0042 + Math.random() * 0.0034) * (1 - 0.7 * smoothstep(far, 0.45, 1));   // más bajos lejos, para fundirse
-    m.compose(p.set(x, 0.001, z), q.setFromAxisAngle(up, Math.random() * Math.PI * 2), s.set((light ? 0.0026 : 0.0016) + Math.random() * 0.001, tall, tall));
+    m.compose(p.set(x, 0.001, z), q.setFromAxisAngle(up, Math.random() * Math.PI * 2), s.set((light ? 0.003 : 0.0022) + Math.random() * 0.001, tall, tall));
     mesh.setMatrixAt(i, m);
     const shade = 0.75 + Math.random() * 0.45;
     mesh.setColorAt(i, onLine(x, z) ? color.setRGB(0.86, 0.9, 0.96).multiplyScalar(0.85 + shade * 0.15) : color.setHex(0x2467d4).multiplyScalar(shade));
@@ -177,15 +178,17 @@ function ball(light) {
     return new THREE.Vector3(a * Math.cos(t) + b * Math.cos(3 * t), a * Math.sin(t) - b * Math.sin(3 * t), 2 * Math.sqrt(a * b) * Math.sin(2 * t)).multiplyScalar(R * 0.992);
   }), true);
   const seam = new THREE.Mesh(new THREE.TubeGeometry(curve, 180, R * 0.045, 6, true), new THREE.MeshStandardMaterial({ color: 0xf3f5ea, roughness: 0.7 }));
-  body.castShadow = true;
   // Pelusa: miles de pelitos cortos, salvo sobre la costura
   const hair = new THREE.BufferGeometry(), path = curve.getPoints(160);
   hair.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, 1, 0], 3));
   hair.computeVertexNormals();
-  const fuzz = new THREE.InstancedMesh(hair, new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 1 }), light ? 5000 : 16000);
+  const fuzz = new THREE.InstancedMesh(hair, new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 1 }), light ? 3500 : 7000);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3(), lean = new THREE.Vector3(), color = new THREE.Color();
   for (let i = 0; i < fuzz.count; i++) {
-    do n.randomDirection(); while (path.some(p => p.distanceToSquared(lean.copy(n).multiplyScalar(R)) < (R * 0.075) ** 2));
+    do {
+      n.randomDirection();
+      lean.copy(n).multiplyScalar(R);
+    } while (path.some(p => p.distanceToSquared(lean) < (R * 0.075) ** 2));
     lean.randomDirection().multiplyScalar(1.1).add(n).normalize();
     if (lean.dot(n) < 0.25) lean.addScaledVector(n, 0.6).normalize();
     const w = light ? 0.0005 : 0.00032;

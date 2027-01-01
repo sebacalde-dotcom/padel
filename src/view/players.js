@@ -3,6 +3,19 @@
 // Derecha, revés, voleas y remate usan además lo grabado de un tenista (clips.js), mezclado desde la guardia.
 // Los pies se apoyan de verdad en el piso y la pala va a buscar la pelota: de ahí salen rodillas y codos.
 import * as THREE from 'three';
+import { marcha, carrera } from '../../movimientos/pasos.js';
+import { defenseStep, shotSupport } from './defensa.js';
+
+// Un ciclo compartido por los seis modelos. Interpolamos en el mismo búfer
+// sin crear objetos por cuadro. Los ángulos se guardan en milirradianes.
+function sampleStep(out, phase, blend) {
+  const frame = (phase % 1) * 32, i = Math.floor(frame), j = (i+1)%32, t = frame-i;
+  for (let k=0; k<out.length; k++) {
+    const a = lerp(marcha[i][k], marcha[j][k], t);
+    const b = lerp(carrera[i][k], carrera[j][k], t);
+    out[k] = lerp(a,b,blend) * .001;
+  }
+}
 import { makeCharacter, liftShoulder, armUp } from './character.js';
 import { makeFromModel, hasModel } from './model.js';
 import { trackClip, clipPose, impactPoint, sweetInForearm, elbowFor, armRange, solveLeg, faceFix, SWEET } from './clips.js';
@@ -21,7 +34,7 @@ export function makePlayer(look, gear = {}, height = 1.875) {
     ring.position.y = 0.012;
     v.root.add(ring);
   }
-  const player = { ...v, phase: Math.random(), hipsRest: v.hips.position.clone() };
+  const player = { ...v, phase: Math.random(), hipsRest: v.hips.position.clone(), supports: [null, null] };
   bodyOf(player);   // se mide ahora, antes de que empiece a moverse
   return player;
 }
@@ -195,7 +208,9 @@ export function animatePlayer(v, p, dt, game) {
   // Corriendo gira el cuerpo hacia donde va, y con el torso sigue mirando la pelota
   const speed = Math.hypot(p.vx, p.vz), run = clamp01(speed / 4);
   const off = speed > 0.3 ? wrap(Math.atan2(p.vx, p.vz) - p.yaw) : 0;
-  let turn = off * smooth(1.6, 3.4, speed) * (Math.abs(off) > 2.3 ? 0.3 : 0.7) * (1 - busy * 0.75);
+  // Al retroceder de frente no gira de un lado al otro al cruzar los 180°.
+  let turn = off * 0.7 * (1 - smooth(1.95, Math.PI, Math.abs(off))) * smooth(1.6, 3.4, speed) * (1 - busy * 0.75);
+  turn *= 1 - .93 * smooth(.82, 1.45, Math.abs(off));
   if (walking) turn = 0;   // camina y choca mirando para donde va
   else if (react) turn = wrap((game.last.info?.game || game.state === 'match' ? Math.PI : Math.atan2(-p.x, 0.6)) - p.yaw) * (p.team === 0 ? 1 : 0.4);   // festeja para la cámara
   v.turn = (v.turn ?? 0) + wrap(turn - (v.turn ?? 0)) * ease(react ? 6 : 10);
@@ -203,6 +218,9 @@ export function animatePlayer(v, p, dt, game) {
   // Lo grabado: cuál va, con cuánto peso (cw) y en qué segundo. Con él el cuerpo mira a la red, como el tenista.
   const clip = trackClip(v, act, p, dt, snap, Boolean(react)), cw = clip.w, recorded = clip.name && !react ? clip.name : null;
   const pose = cw > 0 ? clipPose(clip) : null;
+  const support = shotSupport(v, speed, act?.t ?? (clip.past ? clip.t : -1), dt, snap);
+  const lower = serving ? 1 : Math.max(busy,cw) * support;
+  const hipMix = cw * support;
   let yaw = v.yaw + v.turn;
   if (cw > 0) {
     // Cuánto falta girar, sin que pegue un salto de vuelta entera si la pelota le pasa por detrás
@@ -214,12 +232,53 @@ export function animatePlayer(v, p, dt, game) {
   v.root.position.set(p.x, 0, p.z);
   v.root.rotation.y = yaw;
   const local = (x, z) => [(x * Math.cos(yaw) - z * Math.sin(yaw)) / scale, (x * Math.sin(yaw) + z * Math.cos(yaw)) / scale];
+  const [vx, vz] = local(p.vx, p.vz);
+  const lateral = Math.abs(vx) / (Math.hypot(vx, vz) || 1);
+  // Ciclos completos por segundo. De costado, pasos más cortos y bajos.
+  const shuffle = lateral * run;
+  const stride = react ? 0 : smooth(.2, 1.35, speed) * (1 - lower);
+  const gait = smooth(1.45, 2.7, vz);
+  const defense = defenseStep(v, vx, vz, dt, snap, react ? 0 : 1-lower);
+  const { pose: track, weight: dw } = defense;
+  const capture = stride * smooth(.35, 1.15, vz) * (1 - smooth(.2, .8, lateral)) * (1-dw);
+  const cadence = lerp(.7, 1.08 + .25 * speed + .24 * shuffle, smooth(.1, .9, speed));
+  const defensivePace = clamp(speed / (scale * lerp(1.26,2.05,defense.back)), .72, 2.35);
+  const pace = react?.step ? 2.4 : lerp(lerp(cadence, defensivePace, dw), clamp(vz / lerp(1.52, 2.04, gait), .78, 2.35), capture);
+  const drive = smooth(0, 2.5, vz) * (1 - lateral);
+  const sprint = smooth(1.45, 3.8, speed) * drive;
+  const duty = .62 - .21 * run + .08 * shuffle - .045 * sprint;
+  v.phase += dt * pace;
+  const steps = v.steps ??= [new Float32Array(7), new Float32Array(7)];
+  if (capture) {
+    sampleStep(steps[0], v.phase, gait);
+    sampleStep(steps[1], v.phase + .5, gait);
+  }
+  const beat = (v.phase - duty * .5) * Math.PI * 2;
 
   // ---- Pose del torso y los brazos ----
   let goal = mix(READY, READY, 0);
-  const arms = Math.sin(v.phase * Math.PI * 2) * run;
-  goal.spine[0] += 0.08 * run;
+  const advance = -Math.sin(beat) * clamp(vz / 1.2, -1, 1);
+  const arms = -Math.sin(beat + .6) * run * (1 - .65 * lateral) * clamp(vz / 1.2, -1, 1);
+  // La diferencia con la velocidad reciente da el impulso de salida y el freno.
+  // En coordenadas de cancha, girar en el lugar no simula una aceleración.
+  const inertia = ease(8);
+  v.driftX = lerp(v.driftX ?? p.vx, p.vx, inertia);
+  v.driftZ = lerp(v.driftZ ?? p.vz, p.vz, inertia);
+  const [pushX, pushZ] = local(p.vx - v.driftX, p.vz - v.driftZ);
+  const free = react || act ? 0 : 1;
+  if (!react) goal.spine[2] -= clamp(vx * 0.025 + free * pushX * .045, -.17, .17) * (1 - busy);
+  goal.spine[0] += .08 * run + free * clamp(pushZ * .045, -.12, .12);
+  // Los hombros compensan el giro de la pelvis. Al correr se suelta la guardia.
+  goal.spine[1] -= stride * arms * .14;
+  goal.rSh[0] += stride * sprint * .32;
+  goal.lSh[0] += stride * sprint * .44;
   goal.rSh[0] += arms * 0.35; goal.lSh[0] -= arms * 0.75; goal.lEl[0] -= 0.25 * run;
+  goal.rSh[0] += capture * (steps[0][5] * .68 - arms * .35);
+  goal.lSh[0] += capture * (steps[1][5] + arms * .75);
+  goal.spine[1] += capture * (steps[0][4] + stride * arms * .14);
+  goal.spine[0] = lerp(goal.spine[0], .21 + track[3]*.55, dw);
+  goal.spine[1] = lerp(goal.spine[1], track[2], dw);
+  goal.spine[2] = lerp(goal.spine[2], track[4]*.7, dw);
   if (react) goal = mix(goal, react.pose, 1);
   if (walking) { goal.lSh[0] -= arms * 0.6; goal.rSh[0] += arms * 0.3; }
   if (act && !recorded) goal = mix(goal, swingPose(act.kind, act.side, act.t, act.kind === 'golpe' && Math.abs(p.z) < 5), busy);
@@ -228,6 +287,13 @@ export function animatePlayer(v, p, dt, game) {
   if (act?.at && !recorded) {
     const stage = swingPose(act.kind, act.side, act.t < 0 ? -1 : 1, act.kind === 'golpe' && Math.abs(p.z) < 5);
     for (const j of ['rSh', 'rEl', 'rHand']) goal[j] = goal[j].map((_, i) => READY[j][i] + (stage[j][i] - READY[j][i]) * busy);
+  }
+  // Preparación entre puntos sin alterar las poses de contacto ni los festejos.
+  if (!act && !over && !five && speed < .3 && game?.state === 'serve') {
+    const t = game.timer * (2.4 + p.id * .18) + p.id;
+    goal.spine[0] += .023 * Math.sin(t);
+    goal.rHand[2] += .24 * Math.sin(t * 1.7);
+    goal.lEl[0] += .07 * Math.sin(t);
   }
   v.pose ??= goal;
   const quick = ease(act && !recorded && act.t > -BACKSWING && act.t < 0.25 ? 38 : react ? 14 : 13);
@@ -257,24 +323,48 @@ export function animatePlayer(v, p, dt, game) {
   if (react) { crouch = react.crouch ?? 0.04; jump = react.jump ?? 0; }
   // Saltito de espera, justo cuando le pega el rival
   const clock = game?.state === 'rally' && game.ref.hitter !== p.team ? game.hitClock : 1;
-  if (clock < 0.3 && !busy) jump += 0.07 * Math.sin(Math.PI * clock / 0.3);
-  const bob = run > 0.1 ? 0.025 * run * Math.cos(v.phase * Math.PI * 4) : react ? 0 : 0.008 * Math.sin(v.phase * Math.PI * 2);
+  if (clock < 0.3) jump += 0.055 * Math.sin(Math.PI * clock / 0.3) * (1 - busy) * (1 - run);
+  const breath = react ? 0 : .008 * Math.sin(v.phase * Math.PI * 2);
+  // La cadera baja cuando recibe el peso y sube entre apoyos.
+  // Caminando la pelvis pasa por arriba de la pierna de apoyo. Corriendo
+  // la rodilla amortigua el peso y la pelvis alcanza su mínimo en ese punto.
+  const load = Math.cos(beat);
+  const bounce = lerp(.013, -.033, smooth(1.3, 3, speed)) * (1 - .48 * lateral);
+  const bob = lerp(breath * (1 - run), bounce * (2 * load * load - 1), stride);
+  const transfer = -stride * (.035 - .015 * run) * load;
+  const twist = lerp(lerp(stride * (.085 + .055 * run) * advance, steps[0][3], capture), track[1]*.72, dw);
+  const tilt = -stride * .052 * load;
+  crouch -= stride * (.047 - .027 * run) * (1 - lateral);
   v.crouch = snap ? crouch : v.crouch + (crouch - v.crouch) * ease(16);
   v.lx = snap ? lungeX : (v.lx ?? 0) + (lungeX - (v.lx ?? 0)) * ease(22);
   v.lz = snap ? lungeZ : (v.lz ?? 0) + (lungeZ - (v.lz ?? 0)) * ease(22);
   v.dy = snap ? reachY : (v.dy ?? 0) + (reachY - (v.dy ?? 0)) * ease(22);
   const { hips, joints: J } = v, sp = v.pose.spine;
-  hips.position.set(v.hipsRest.x + (react?.sway ?? 0), HIPS_Y - v.crouch + bob, v.hipsRest.z - 0.05);
-  hips.rotation.set(0, sp[1] * 0.35, (react?.sway ?? 0) * 0.8);
-  J.spine.rotation.set(sp[0], sp[1] * 0.65, sp[2] - clamp(v.lx, -0.3, 0.3) * 0.5);
+  hips.position.set(v.hipsRest.x + transfer + (react?.sway ?? 0), HIPS_Y - v.crouch + bob, v.hipsRest.z - 0.05);
+  if (capture) {
+    const support = Math.max(steps[0][6],steps[1][6]);
+    const height = ANKLE - HIP[1] + (THIGH + SHIN) * Math.max(.935 - .035*gait, support);
+    hips.position.y = lerp(hips.position.y, height, capture);
+  }
+  // La toma defensiva tiene un salto lateral. Absorbemos parte de esa
+  // altura con las rodillas para que el cambio de lado sea más rasante.
+  const airborne = Math.max(0, Math.min(track[6],track[10])-.012);
+  hips.position.y = lerp(hips.position.y, ANKLE - HIP[1] + (THIGH+SHIN)*clamp(track[0]+.24*airborne,.755,.94), dw);
+  hips.rotation.set(0, sp[1] * .35 + twist, tilt + (react?.sway ?? 0) * .8);
+  J.spine.rotation.set(sp[0], sp[1] * .65 - twist, sp[2] - tilt * .65 - clamp(v.lx, -.3, .3) * .5);
   for (const j of ['neck', 'rSh', 'rEl', 'rHand', 'lSh', 'lEl']) J[j].rotation.set(...v.pose[j]);
   if (pose) {
     const leg = THIGH + SHIN, stay = 1 - run;   // corriendo, el cuerpo del tenista no se va de su lugar
-    hips.position.x = lerp(hips.position.x, pose.hips.x * leg * stay, cw);
-    hips.position.y = lerp(hips.position.y, pose.hips.y * leg + ANKLE - HIP[1], cw);
-    hips.position.z = lerp(hips.position.z, pose.hips.z * leg * stay, cw);
-    hips.quaternion.slerp(pose.hipsQ, cw);
+    hips.position.x = lerp(hips.position.x, pose.hips.x * leg * stay, hipMix);
+    hips.position.y = lerp(hips.position.y, pose.hips.y * leg + ANKLE - HIP[1], hipMix);
+    hips.position.z = lerp(hips.position.z, pose.hips.z * leg * stay, hipMix);
+    hips.quaternion.slerp(pose.hipsQ, hipMix);
     J.spine.quaternion.slerp(pose.spine, cw);
+    // La espalda absorbe parte del giro que la pelvis todavía no puede hacer.
+    if (hipMix < cw) {
+      bodyInv.copy(hips.quaternion).invert().multiply(pose.hipsQ).multiply(pose.spine);
+      J.spine.quaternion.slerp(bodyInv, (cw-hipMix)*.7);
+    }
     J.neck.quaternion.slerp(pose.neck, cw);
     J.rSh.quaternion.slerp(pose.rSh, cw);
     J.lSh.quaternion.slerp(pose.lSh, cw);
@@ -293,15 +383,28 @@ export function animatePlayer(v, p, dt, game) {
   v.palm = pose ? lerp(v.basePalm, pose.palm, cw) : v.basePalm;
 
   // En el impacto, la pala está donde está la pelota
-  let meet = act?.at && busy ? (act.t < 0 ? clamp01(1 + act.t / BACKSWING) ** 2 : 1 - smooth(0.01, 0.2, act.t)) : 0;
+  const volley = act?.kind === 'golpe' && Math.abs(p.z) < 5;
+  const release = volley || act?.kind === 'dejada' ? 0.13 : 0.16;
+  let meet = act?.at && busy ? (act.t < 0 ? clamp01(1 + act.t / BACKSWING) ** 2 : 1 - smooth(0, release, act.t)) : 0;
   let at = act?.at, keepGesture = recorded;   // el golpe grabado al que corresponde la corrección
+  // La pala atraviesa el punto de impacto y sale hacia la red. La pelota ya
+  // salió: no la perseguimos ni modificamos la posición que guardó el juego.
+  if (struck && meet && act.t > 0) {
+    const reach = act.kind === 'dejada' ? 0.045 : volley ? 0.085 : 0.15;
+    const travel = reach * (1 - (1 - act.t / release) ** 3);
+    const lift = act.kind === 'remate' ? -0.7 : act.kind === 'globo' ? 0.85 : 0.22;
+    // En el fondo el brazo termina cruzando el cuerpo. La volea es corta.
+    const across = act.kind === 'golpe' && !volley ? (act.side === 'reves' ? -.55 : .55) : 0;
+    const advance = p.team === 1 ? -travel : travel;
+    at = { x: struck.x + across * advance * smooth(0, .1, act.t), y: struck.y + travel * lift, z: struck.z + advance };
+  }
   // Si venía con lo grabado y el aviso del golpe desaparece de repente, la corrección se suelta de a poco
   v.met ??= { k: 0, at: { x: 0, y: 0, z: 0 }, recorded: null, hips: new THREE.Vector3(), lean: new THREE.Quaternion(), turn: null, bend: new THREE.Quaternion() };
   const met = v.met;
   if (snap) { met.k = 0; met.hips.set(0, 0, 0); met.lean.identity(); }
   const impact = Boolean(struck) && act.t < 0.02;   // en el cuadro del impacto la pala tiene que estar sí o sí
   if ((recorded || cw > 0) && !impact && !snap) meet = Math.min(meet, met.k + dt * 12);   // si el aviso llega tarde, sin tirón
-  if (at && (recorded || cw > 0) && meet > 0 && meet >= met.k - dt * 10) {
+  if (at && (recorded || cw > 0) && meet > 0 && (struck || meet >= met.k - dt * 10)) {
     met.k = meet; met.recorded = keepGesture; met.at.x = at.x; met.at.y = at.y; met.at.z = at.z;
   } else if (met.k > 0) {
     met.k = Math.max(0, met.k - dt * 10);
@@ -310,35 +413,106 @@ export function animatePlayer(v, p, dt, game) {
   reachBall(v, at, (keepGesture || cw > 0) ? meet : 0, local, p, scale, jump, snap || impact ? 0 : dt);
 
   // ---- Piernas ----
-  const pace = react?.step ? 2.4 : speed > 0.25 ? 1.3 + 0.36 * speed : 0.7;   // zancadas por segundo
-  v.phase += dt * pace;
-  const duty = 0.62 - 0.2 * run, [vx, vz] = local(p.vx, p.vz);
-  const length = speed > 0.25 ? duty / pace / 2 : 0, moving = Math.max(smooth(0.2, 1, speed), react?.step ?? 0);
-  const stance = act ? busy * (1 - run * 0.8) : 0;
+  const moving = Math.max(smooth(.15, .95, speed), react?.step ?? 0);
+  const length = moving * duty / pace / 2;
+  const clearance = .045 + run * (.05 + .105 * drive - .03 * lateral);
+  const stance = act ? lower * (1 - run * 0.8) : 0;
   const forward = act?.side === 'reves' ? -1 : 1;   // de derecha va adelante el pie izquierdo; de revés, el derecho
-  const planted = cw * (1 - smooth(0.4, 2.8, speed));   // cuánto mandan los pies del tenista: corriendo, las zancadas
+  const planted = hipMix * (1 - smooth(.4, 2.8, speed));
+  // El pie que adelanta se desprende y vuelve a apoyar antes del impacto.
+  // En el remate la altura ya la resuelve el salto.
+  const lastStep = act?.at && act.kind !== 'remate' && !react
+    ? smooth(-.31,-.19,act.t) * (1-smooth(-.19,-.055,act.t)) * v.approach : 0;
   quat.copy(hips.quaternion).invert();
   for (const s of [-1, 1]) {
-    const [go, up] = footstep(v.phase + (s < 0 ? 0 : 0.5), duty);
-    const wide = 0.21 - 0.09 * run * Math.abs(Math.cos(v.turn - off)) + 0.05 * stance;
-    const lead = s * Math.sign(v.lx * s + 1e-9) > 0 && v.lx * s > 0 ? 1.25 : 0.1;   // el pie del lado de la pelota da el paso
+    const phase = v.phase + (s < 0 ? 0 : .5);
+    const [go, up, roll] = footstep(phase, duty);
+    const swingTime = (phase - Math.floor(phase) - duty) / (1 - duty);
+    // Al despegar, la punta es lo último que deja el piso. Evitamos
+    // estirar ambas rodillas a la vez durante la fase aérea.
+    const toeOff = stride * drive * smooth(.68 * duty, duty, phase % 1)
+      * (1 - smooth(0, .32, swingTime));
+    const wide = 0.21 - 0.09 * run * (1 - lateral) + 0.05 * stance;
+    // En el paso lateral el pie de atrás se acerca al otro sin cruzarlo.
+    // El de adelante no se abre más allá de una zancada cómoda.
+    const sideStep = clamp(s * vx * length * go, .09 - wide, .4 - .22 * shuffle);
+    const lead = 0.1 + 1.15 * smooth(0, 0.08, v.lx * s);
     vec.set(
-      s * wide + clamp(vx * length * go, -0.4, 0.4) + v.lx * lead,
-      ANKLE + (0.05 + 0.17 * run) * up * moving + jump * 0.92,
+      s * (wide + sideStep) + v.lx * lead,
+      ANKLE + clearance * up * moving + jump * .92 + .048 * toeOff,
       clamp(vz * length * go, -0.5, 0.5) + s * forward * 0.17 * stance + v.lz * (s * forward > 0 ? 1.2 : 0.1) - 0.02,
     );
     const n = s < 0 ? 0 : 1, k = s < 0 ? 'r' : 'l', rec = pose?.feet[n];
     if (rec && planted > 0) {   // el pie va hacia donde lo puso el tenista, corrido lo mismo que la cadera
-      const size = THIGH + SHIN, rise = Math.max(0, rec.at.y) * size * 0.5;
+      const size = THIGH + SHIN;
+      const step = smooth(0.12, 0.36, s * v.lx) * near;
+      const rise = Math.max(0, rec.at.y) * size * 0.5 * (1 - step);
       foot.set(
-        rec.at.x * size + v.lx * (v.lx * s > 0 ? 1 : 0.45),   // el pie del lado de la pelota acompaña más
+        rec.at.x * size + v.lx * (0.45 + 0.55 * smooth(-0.08, 0.08, v.lx * s)),
         ANKLE + rise + jump * 0.92,
         rec.at.z * size + v.lz * (0.45 + 0.55 * smooth(-0.15, 0.15, rec.at.z * Math.sign(v.lz))),
       );
+      // En una pelota abierta da un paso hacia afuera en vez de inclinarse
+      // con los dos pies juntos. El otro pie acompaña el giro de la cadera.
+      foot.x = lerp(foot.x, s * Math.max(s * foot.x, s * hips.position.x + 0.23), step);
+      foot.z = lerp(foot.z, hips.position.z + 0.08, step);
       vec.lerp(foot, planted);
+    }
+    const base = 5+4*n, size = THIGH+SHIN;
+    if (dw) {
+      vec.x = lerp(vec.x, s*clamp(s*track[base],.11,.47)*size, dw);
+      vec.y = lerp(vec.y, ANKLE+Math.max(0,track[base+1]-.012-.72*airborne)*size, dw);
+      vec.z = lerp(vec.z, hips.position.z+track[base+2]*size, dw);
+    }
+    if (lastStep && s===forward && !jump) {
+      vec.y = Math.max(vec.y, ANKLE + .055 * lastStep);
+    }
+    // Mientras apoya, conservamos la huella en la cancha. Al frenar o
+    // cambiar de dirección soltamos el apoyo antes de estirar la pierna.
+    if (snap || vec.y > ANKLE+.012 || jump > 0 || react || speed < 0.3 || planted > 0.5) v.supports[n] = null;
+    else {
+      const mark = v.supports[n] ??= vec.clone().multiplyScalar(scale).applyQuaternion(v.root.quaternion).add(v.root.position);
+      const [x, z] = local(mark.x - p.x, mark.z - p.z);
+      const drift = Math.hypot(x - vec.x, z - vec.z);
+      const lock = (1 - smooth(0.04, 0.18, drift)) * (1 - lower) * moving;
+      vec.x = lerp(vec.x, x, lock);
+      vec.z = lerp(vec.z, z, lock);
+      if (drift > 0.18) v.supports[n] = null;
+    }
+    // Si no alcanza a apoyar, acercá el tobillo a la vertical de su cadera.
+    if (jump < 0.04 && !react && vec.y < ANKLE + 0.06) {
+      foot.set(s * HIP[0], HIP[1], 0).applyQuaternion(hips.quaternion).add(hips.position);
+      const radius = Math.sqrt(Math.max(0.12 ** 2, ((THIGH + SHIN) * 0.995) ** 2 - (foot.y - vec.y) ** 2));
+      const span = Math.hypot(vec.x - foot.x, vec.z - foot.z);
+      if (span > radius) {
+        const k = (1 - radius / span) * (1 - smooth(ANKLE, ANKLE + 0.06, vec.y)) * (1 - smooth(0, 0.04, jump));
+        vec.x = lerp(vec.x, foot.x, k);
+        vec.z = lerp(vec.z, foot.z, k);
+      }
     }
     vec.sub(hips.position).applyQuaternion(quat);
     vec.x -= HIP[0] * s; vec.y -= HIP[1];
+    // En vuelo guiamos el muslo y la rodilla. El talón se recoge detrás
+    // antes de que la tibia se despliegue. En apoyo sigue mandando la huella.
+    if (swingTime > 0 && stride && drive && !jump && capture < 1) {
+      const bend = swingTime * (1 - swingTime);
+      const weight = stride * drive * smooth(0, .16, bend) * (1-dw);
+      const thigh = lerp(.12, -.57 - .42 * sprint, smooth(.06, .78, swingTime));
+      const knee = .28 + (.8 + .79 * sprint) * Math.sin(Math.PI * (swingTime + .55 * bend));
+      vec.z = lerp(vec.z, -THIGH * Math.sin(thigh) - SHIN * Math.sin(thigh + knee), weight);
+      const height = -THIGH * Math.cos(thigh) - SHIN * Math.cos(thigh + knee);
+      vec.y = lerp(vec.y, Math.max(vec.y, height), weight);
+    }
+    const step = steps[n];
+    const mocap = capture * (1 - smooth(0, .05, jump));
+    if (mocap) {
+      const thigh = step[0], shin = thigh + step[1];
+      const forward = -THIGH * Math.sin(thigh) - SHIN * Math.sin(shin);
+      const floor = ANKLE - hips.position.y - HIP[1] + .14 * Math.max(0, step[2]);
+      const down = -THIGH * Math.cos(thigh) - SHIN * Math.cos(shin);
+      vec.y = lerp(vec.y, Math.max(down, floor), mocap);
+      vec.z = lerp(vec.z, forward, mocap);
+    }
     const leg = bendLeg(vec, THIGH, SHIN);
     J[k + 'Hip'].rotation.set(leg.x, 0, leg.z);
     J[k + 'Knee'].rotation.set(leg.mid, 0, 0);
@@ -346,12 +520,14 @@ export function animatePlayer(v, p, dt, game) {
       pole2.set(0, 0, 1).applyQuaternion(hips.quaternion).lerp(rec.knee, planted);
       foot.copy(vec).applyQuaternion(hips.quaternion);
       solveLeg(foot, pole2, THIGH, SHIN, thighQ, shinQ);
-      J[k + 'Hip'].quaternion.slerp(bodyInv.copy(hips.quaternion).invert().multiply(thighQ), cw);
-      J[k + 'Knee'].quaternion.slerp(shinQ, cw);
+      J[k + 'Hip'].quaternion.slerp(bodyInv.copy(hips.quaternion).invert().multiply(thighQ), hipMix);
+      J[k + 'Knee'].quaternion.slerp(shinQ, hipMix);
     }
     // El pie queda paralelo al piso; en el aire apunta un poco hacia abajo
     quat2.copy(hips.quaternion).multiply(J[k + 'Hip'].quaternion).multiply(J[k + 'Knee'].quaternion).invert();
-    footQ.setFromEuler(euler.set(0.5 * up * moving * run + (jump > 0.08 ? 0.45 : 0), s * 0.25 * (1 - run), 0));
+    const pitch = .28 * toeOff + roll * moving * (.16 + .67 * drive) + .45 * smooth(.02, .15, jump);
+    const recordedPitch = clamp(track[base+3]*.65,-.24,Math.max(0,track[base+1]-.72*airborne)*4);
+    footQ.setFromEuler(euler.set(lerp(lerp(pitch, step[2] * .8, mocap), recordedPitch, dw), s * (.25 * (1 - run) + .13 * shuffle), 0));
     if (rec && planted > 0) {   // apoyado apunta como el del tenista pero sin inclinarse; levantado, igual que el suyo
       bodyInv.slerpQuaternions(rec.flat, rec.q, smooth(0.05, 0.25, rec.at.y));
       footQ.slerp(bodyInv, planted);
@@ -390,7 +566,10 @@ export function animatePlayer(v, p, dt, game) {
     J.rHand.quaternion.slerp(bent.identity(), meet);
   }
   // La mano izquierda: en espera y al armar el revés sostiene la pala; al sacar, la pelota
-  const hold = react ? 0 : serving ? 1 : recorded || (!act && clip.w > 0) ? 1 - clip.w : act ? Math.max(1 - busy, act.side === 'reves' && act.kind === 'golpe' ? 1 - smooth(-0.2, -0.08, act.t) : 0) : 1;
+  // Ajuste breve de la gorra entre puntos. Soltar la pala sólo con la mano libre.
+  const adjust = v.cap && !act && !react && game?.state==='serve' && speed<.3 && !game.serveAim
+    ? smooth(.3,.62,game.timer)*(1-smooth(.84,1.18,game.timer)) : 0;
+  const hold = adjust ? 1-adjust : react ? 0 : serving ? 1 : recorded || (!act && clip.w > 0) ? 1 - clip.w : act ? Math.max(1 - busy, act.side === 'reves' && act.kind === 'golpe' ? 1 - smooth(-0.2, -0.08, act.t) : 0) : 1;
   v.hold = snap ? hold : v.hold + (hold - v.hold) * ease(14);
   const w = v.hold * (1 - 0.8 * run * (serving ? 0 : 1));
   if (w > 0.02) {
@@ -400,7 +579,7 @@ export function animatePlayer(v, p, dt, game) {
     aimArm(J.lSh, J.lEl, vec, UPPER, FORE + 0.06, 1, w);
   }
   // Las manos de los gestos (cabeza, cintura, pecho) y el choque los 5
-  const handTurn = poseHands(v, react, five);
+  const handTurn = poseHands(v, adjust ? {l:{at:'cabeza',k:adjust}} : react, five);
   const wrist = five?.after === null ? WRIST * five.raise : 0.3 * (react?.l?.at === 'cabeza' ? react.l.k : 0);
   for (const sh of [J.lSh, J.rSh]) { sh.position.z += react?.hunch ?? 0; sh.position.y -= react?.drop ?? 0; }
   // La cara y el puño cerrado del festejo contra el pecho (sólo los tiene el modelo de Fer; ver model.js)

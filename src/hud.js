@@ -85,6 +85,8 @@ export class Hud {
     this.meter.classList.toggle('on', Boolean(state));
     if (!state) return;
     for (const el of [this.rings.get(state.shot), this.meter]) {
+      const fraction = state.power / state.good;
+      el.style.setProperty('--fill', state.over ? '#ff594d' : fraction > .93 ? '#ffad36' : fraction > .62 ? '#bcff41' : '#fff');
       el.style.setProperty('--power', state.power);
       el.style.setProperty('--good', state.good);
       el.classList.toggle('over', state.over);
@@ -144,6 +146,8 @@ export class Hud {
   // Teclado en las pantallas: flechas o WASD para moverse, Enter o espacio para elegir y Escape para volver.
   // Lo que se usa acá no les llega a los controles del juego.
   menuKey(e) {
+    if ($('panel').open) return;
+    if (e.repeat && ['KeyP','Escape'].includes(e.code)) { e.stopPropagation(); return; }
     const screen = this.screens[this.current];
     if (!screen || this.current === 'intro' || e.ctrlKey || e.metaKey || e.altKey) return;
     const buttons = [...screen.querySelectorAll('button:not(:disabled)')].filter(b => !b.closest('[hidden]'));
@@ -190,7 +194,7 @@ export class Hud {
 
   // En un partido de torneo no hay revancha ni empezar de nuevo: se vuelve a la pantalla del torneo
   tournament(on) {
-    for (const id of ['restartBtn', 'menuBtn', 'againBtn']) $(id).hidden = on;
+    for (const id of ['restartBtn', 'menuBtn', 'againBtn','exitBtn','reselectBtn']) $(id).hidden = on;
     for (const id of ['quitBtn', 'nextBtn']) $(id).hidden = !on;
   }
 

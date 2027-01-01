@@ -58,10 +58,18 @@ floor.receiveShadow = true;
 scene.add(floor);
 
 const t0 = performance.now(), list = [];
+const paramsCara = new URLSearchParams(location.search);
+const runner = vista === 'carrera' && (ROSTER.find(p => p.id === paramsCara.get('jugador')) ?? ROSTER[0]);
+const detalle = face && ROSTER.find(p => p.id === paramsCara.get('jugador'));
 // Cada golpe justo cuando la pala toca la pelota: [golpe, lado, altura, costado, adelante]
 const HITS = [null, ['golpe', 'derecha', 0.85, -0.75, 0.45], ['golpe', 'reves', 0.85, 0.6, 0.55], ['remate', 'derecha', 2.35, -0.2, 0.35], ['globo', 'derecha', 0.5, -0.6, 0.5], ['saque', 'derecha', 0.8, -0.5, 0.4], ['golpe', 'derecha', 0.35, -1.0, 0.4], 'corre'];
 const star = vista === 'golpes' && (ROSTER.find(p => p.id === new URLSearchParams(location.search).get('jugador')) ?? ROSTER[0]);
-if (star) HITS.forEach((hit, i) => {
+if (runner) {
+  const v = makePlayer(runner.look, TEAM_KITS[0], runner.height);
+  scene.add(v.root);
+  v.phase = 0;
+  list.push({ v, s: { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, team: 0 } });
+} else if (star) HITS.forEach((hit, i) => {
   const v = makePlayer(star.look, TEAM_KITS[i % 2], star.height), x = (i % 4 - 1.5) * 1.75, z = i < 4 ? -1.2 : 1.2;
   v.root.position.set(x, 0, z);
   const at = Array.isArray(hit) && { x: x + hit[3], y: hit[2], z: z + hit[4] };
@@ -69,9 +77,9 @@ if (star) HITS.forEach((hit, i) => {
   list.push({ v, s: { x, z, vx: hit === 'corre' ? 3 : 0, vz: hit === 'corre' ? 3 : 0, yaw: 0, swing: at ? { kind: hit[0], side: hit[1], t: 0.15, at } : null } });
   if (at) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.033), new THREE.MeshBasicMaterial({ color: 0xe8ff3a })); b.position.copy(at); scene.add(b); }
 });
-else ROSTER.forEach((p, i) => {
+else (detalle ? [detalle] : ROSTER).forEach((p, i) => {
   const v = makePlayer(p.look, face ? {} : TEAM_KITS[i % 2], p.height);
-  const x = (i - (ROSTER.length - 1) / 2) * (face ? 0.52 : 1.1);
+  const x = detalle ? 0 : (i - (ROSTER.length - 1) / 2) * (face ? 0.52 : 1.1);
   const swing = !face && i % 3 === 1 ? { kind: 'golpe', side: 'derecha', t: 0.15 } : null;
   v.root.position.x = x;
   v.festejo = p.festejo;
@@ -84,13 +92,29 @@ for (const { v, s, still } of list) {
   animatePlayer(v, s, 0);
   if (star) for (let i = 0; i < 20; i++) animatePlayer(v, s, 0);
   if (still) posePortrait(v);
+  if (detalle) {
+    v.root.rotation.y = ({ costado: 1.25, trescuartos: 0.65 })[paramsCara.get('ver')] ?? 0;
+    const gesto = THREE.MathUtils.clamp(Number(paramsCara.get('expresion')) || 0, 0, 1);
+    v.setFestejo?.(gesto, 0);
+  }
 }
 
 const camera = new THREE.PerspectiveCamera(face ? 20 : 27, 1, 0.1, 100);
 let draw = () => {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
-  if (face) { camera.position.set(0, 1.72, 4.6); camera.lookAt(0, 1.62, 0); }
+  if (detalle) {
+    const y = detalle.height - 0.115;
+    camera.position.set(0, y, Math.max(1.22, 0.95 / camera.aspect));
+    camera.lookAt(0, y, 0);
+  }
+  else if (runner) {
+    const angle = paramsCara.has('lateral') ? .22 : -1.36;
+    const distance = Math.max(4.4, 3.3 / camera.aspect);
+    camera.position.set(distance * Math.sin(angle), 1.1, distance * Math.cos(angle));
+    camera.lookAt(0, .86, 0);
+  }
+  else if (face) { camera.position.set(0, 1.72, 4.6); camera.lookAt(0, 1.62, 0); }
   else if (star) { camera.position.set(-1.2, 2.4, 9.6); camera.lookAt(0, 0.95, 0); }
   else { camera.position.set(0, 1.7, Math.max(6.6, 14.5 / camera.aspect)); camera.lookAt(0, 0.95, 0); }
   camera.updateProjectionMatrix();
@@ -98,6 +122,26 @@ let draw = () => {
 };
 addEventListener('resize', () => draw());
 draw();
+
+if (runner) {
+  // La huella se calcula en la cancha y la cámara acompaña al jugador.
+  const { v, s } = list[0], clock = new THREE.Clock();
+  const lateral = paramsCara.has('lateral');
+  const speed = paramsCara.has('retroceso') ? -2.3 : paramsCara.has('caminar') ? 1.35 : 4.2;
+  const stopAt = paramsCara.has('frenada') ? 3.15 : 3.5;
+  let time = 0;
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), .04) * (paramsCara.has('lento') ? .4 : 1);
+    time += dt;
+    s.vx = lateral ? 3 * Math.sin(time * 2) : 0;
+    s.vz = lateral ? 0 : speed * THREE.MathUtils.smoothstep(time % 4, 0, .55) * (1 - THREE.MathUtils.smoothstep(time % 4, 2.9, stopAt));
+    s.x += s.vx * dt;
+    s.z += s.vz * dt;
+    animatePlayer(v, s, dt);
+    v.root.position.set(0, 0, 0);
+    draw();
+  });
+}
 
 if (party) {
   const query = new URLSearchParams(location.search);

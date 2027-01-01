@@ -183,7 +183,14 @@ export function reaction({ won, big, own, seed, t }) {
 // Un paso: cuánto avanzó el pie (-1 a 1) y cuánto está levantado (0 a 1), según la fase (0 a 1)
 export function footstep(phase, duty) {
   const p = phase - Math.floor(phase);
-  if (p < duty) return [1 - 2 * p / duty, 0];   // apoyado: se queda quieto en el piso mientras el cuerpo pasa
+  if (p < duty) return [1 - 2 * p / duty, 0, 0];
   const u = (p - duty) / (1 - duty);
-  return [-1 + 2 * u * u * (3 - 2 * u), sin(PI * u ** 0.8)];
+  // El pie sigue hacia atrás al despegar y vuelve hacia el cuerpo antes
+  // de aterrizar. Igualamos la velocidad horizontal al entrar y salir del apoyo.
+  const sweep = 2 * (1 - duty) / duty;
+  const go = -1 + 2 * u*u * (3 - 2*u) - sweep * u*(1-u)*(1-2*u);
+  // Primero se recoge el talón, después se adelanta la rodilla y baja la punta.
+  const arc = sin(PI * (u + .42*u*(1-u)));
+  const up = arc*arc;
+  return [go, up, up * (1.36 - 1.85*u)];
 }

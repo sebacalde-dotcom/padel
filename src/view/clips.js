@@ -119,7 +119,7 @@ export function trackClip(v, act, p, dt, snap, blocked) {
   if (name && !blocked) {
     goal = smooth(act.t, -0.6, -0.35) * (1 - smooth(act.t, 0.4, 0.75));
     // El reloj del clip sigue al del juego; si la predicción pega un salto, lo alcanza de a poco
-    if (fresh) s.t = act.t;
+      if (fresh || (p.swing?.at && !s.past)) s.t = act.t;
     else { s.t += dt; s.t += clamp((act.t - s.t) * (1 - Math.exp(-dt * 25)), -4 * dt, 4 * dt); }
     s.past = act.t >= 0;
   } else if (s.w > 0) {
